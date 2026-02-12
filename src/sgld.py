@@ -22,7 +22,7 @@ class SamplerSGLD:
             log_post = eta * self.log_lik_fn(theta) + self.prior_dist.log_prob(theta)
 
             grad = torch.autograd.grad(log_post, theta)[0]
-            torch.nn.utils.clip_grad_norm_([grad], 5.0)
+            torch.nn.utils.clip_grad_norm_([grad], 1.0)
 
             with torch.no_grad():
                 noise = math.sqrt(self.step_size) * torch.randn_like(theta, device=theta.device)

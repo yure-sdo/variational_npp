@@ -69,6 +69,7 @@ def logreg_mle(X, y, lr=1e-2, max_iter=5000):
 
 
 hist_mle = logreg_mle(x_hist, y_hist)
+curr_mle = logreg_mle(x_curr, y_curr)
 
 # define priors
 prior_dist_theta = torch.distributions.MultivariateNormal(loc=torch.zeros(5), scale_tril=10.0*torch.eye(5))
@@ -78,7 +79,7 @@ sgld = SamplerSGLD(
     log_lik_fn=log_lik_hist,
     prior_dist=prior_dist_theta,
     init_params=hist_mle,
-    step_size=1e-3,
+    step_size=1e-4,
     n_iter_per_step=5
 )
 
@@ -95,10 +96,10 @@ vi_model = VariationalNPP(
 
 with torch.no_grad():
     vi_model.mu[:-1] = hist_mle
-    vi_model.mu[-1] = 0.0
 
 q = vi_model.fit(
-    num_iter=10000,
+    num_iter=20000,
+    max_grad_norm=1.0,
     optimizer_cls = torch.optim.SGD,
     optimizer_kwargs = {'lr': 1e-3}
 )
