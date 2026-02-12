@@ -16,7 +16,7 @@ class VariationalNPP(torch.nn.Module):
 
         # Variational parameters
         self.mu = torch.nn.Parameter(torch.zeros(self.dim_joint))
-        self.L_raw = torch.nn.Parameter(torch.eye(self.dim_joint))
+        self.L_raw = torch.nn.Parameter(0.0 * torch.eye(self.dim_joint))
 
     def get_q_dist(self):
         L_tril = torch.tril(self.L_raw, diagonal=-1)
@@ -56,7 +56,7 @@ class VariationalNPP(torch.nn.Module):
         self, 
         n_samples = 1,
         num_iter = 10000,
-        max_grad_norm = 100.0,
+        max_grad_norm = 1.0,
         optimizer_cls = torch.optim.Adam,
         scheduler_cls = None,
         scheduler_kwargs = {}, 
@@ -72,39 +72,11 @@ class VariationalNPP(torch.nn.Module):
             loss.backward()
 
             if max_grad_norm is not None:
-                torch.nn.utils.clip_grad_norm_(self.parameters(), max_grad_norm)
+                torch.nn.utils.clip_grad_norm_(self.mu, max_grad_norm)
+                torch.nn.utils.clip_grad_norm_(self.L_raw, max_grad_norm)
 
             optimizer.step()
             if scheduler:
                 scheduler.step()
 
         return self.get_q_dist()
-
-
-    # def fit(self, lr=0.01, num_iter=None, optim="SGD", schedule=True):
-
-    #     if optim == "SGD":
-    #         optimizer = torch.optim.SGD(self.parameters(), lr=lr)
-    #     elif optim == "Adam":
-    #         optimizer = torch.optim.Adam(self.parameters(), lr=lr)
-
-    #     scheduler = torch.optim.lr_scheduler.LinearLR(
-    #         optimizer,
-    #         start_factor=1.0,
-    #         end_factor=0.0,
-    #         total_iters=num_iter
-    #     )
-
-    #     for i in range(num_iter):
-    #         optimizer.zero_grad()
-    #         loss = -self.elbo()
-    #         loss.backward()
-
-    #         torch.nn.utils.clip_grad_norm_(self.parameters(), 100.0)
-
-    #         optimizer.step()
-
-    #         if i > 5000 and schedule:
-    #             scheduler.step()
-
-    #     return self.get_q_dist()
