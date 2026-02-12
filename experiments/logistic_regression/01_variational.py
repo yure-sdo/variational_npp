@@ -79,8 +79,8 @@ sgld = SamplerSGLD(
     log_lik_fn=log_lik_hist,
     prior_dist=prior_dist_theta,
     init_params=hist_mle,
-    step_size=1e-4,
-    n_iter_per_step=5
+    step_size=5e-3,
+    n_iter_per_step=10
 )
 
 sgld.warmup(steps=1000)
@@ -99,10 +99,20 @@ with torch.no_grad():
 
 q = vi_model.fit(
     num_iter=20000,
-    max_grad_norm=1.0,
+    max_grad_norm=torch.inf,
     optimizer_cls = torch.optim.SGD,
     optimizer_kwargs = {'lr': 1e-3}
 )
 
 print("\nmean:", q.loc.detach().numpy())
 print("\ncov:", q.covariance_matrix.detach().numpy())
+
+samples = q.rsample((40000,))
+eta_samples = torch.sigmoid(samples[:, -1])
+samples = torch.cat([samples[:, :-1], eta_samples.unsqueeze(1)], dim=1)
+
+cols = ["(Intercept)", "age", "race", "treatment", "cd4", "eta"]
+
+df_samples = pd.DataFrame(samples.detach().cpu().numpy(), columns=cols)
+
+df_samples.to_parquet("data/logistic_regression/samples_variational.parquet", index=False)
