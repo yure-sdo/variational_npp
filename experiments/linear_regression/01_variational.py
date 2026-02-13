@@ -88,13 +88,22 @@ for dim in range(10,101,10):
         model.mu[-2] = -1.0
         model.mu[-1] = 0.0
 
+    def lr(iter):
+        if iter < dim*500 + 5000:
+            return 1
+        else:
+            return (10000+dim*500 - iter)/5000
+
     start = time.time()
 
     sgld.warmup(steps=200)
     q_dist = model.fit(
         num_iter=10000+dim*500,
-        lr = 1e-3,
-        optim="Adam"
+        max_grad_norm=1.0,
+        optimizer_cls=torch.optim.Adam,
+        optimizer_kwargs={'lr': 1e-3},
+        scheduler_cls=torch.optim.lr_scheduler.LambdaLR,
+        scheduler_kwargs={'lr_lambda': lr}
     )
 
     end = time.time()
