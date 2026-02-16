@@ -4,6 +4,7 @@ import math
 import torch
 import pandas as pd
 import time
+from lognc import lognc_laplace
 
 sys.path.append(os.path.abspath("src"))
 
@@ -77,6 +78,7 @@ map_models = {"M1": ["cd4"],
                 "M14": ["age", "treatment", "race"], 
                 "M15": ["age", "race"]} 
 
+elbo_models = {}
 
 torch.cuda.synchronize()
 start = time.perf_counter()
@@ -132,27 +134,34 @@ for model_name, covariates in map_models.items():
     with torch.no_grad():
         vi_model.mu[:-1] = hist_mle
 
-    q = vi_model.fit(
+    q, elbo = vi_model.fit(
         num_iter=20000,
         max_grad_norm=torch.inf,
         optimizer_cls = torch.optim.SGD,
         optimizer_kwargs = {'lr': 1e-3}
     )
-
-    post_par = torch.cat([q.loc.unsqueeze(1), q.covariance_matrix], dim=1)
+    logc0 = lognc_laplace(1, log_lik_hist, prior_dist_theta)
+    elbo_models[model_name] = [elbo, logc0]
 
     samples = q.rsample((10000,))
 
     cols = ["(Intercept)"] + covariates + ["logit_a0s[1]"]
-
     df_samples = pd.DataFrame(samples.detach().cpu().numpy(), columns=cols)
-    df_post_par = pd.DataFrame(post_par.detach().cpu().numpy(), columns=["mu"] + cols)
-
     file_name_samples = f"data/logistic_regression/var_sel/samples_variational_{model_name}.feather"
     df_samples.to_feather(file_name_samples)
-    file_name_post_par = f"data/logistic_regression/var_sel/post_par_variational_{model_name}.feather"
-    df_post_par.to_feather(file_name_post_par)
 
+
+df_elbo = pd.DataFrame.from_dict(
+    elbo_models,
+    orient="index",
+    columns=["elbo", "logc0"]
+).reset_index()
+df_elbo = df_elbo.rename(columns={"index": "model"})
+df_elbo.loc[:, "elbo"] = df_elbo["elbo"].astype(float)
+file_name_elbo = f"data/logistic_regression/var_sel/elbo_models.feather"
+df_elbo.to_feather(file_name_elbo)
 torch.cuda.synchronize()
 end = time.perf_counter()
 print(f"Total execution time: {end - start:.2f} seconds")
+
+
