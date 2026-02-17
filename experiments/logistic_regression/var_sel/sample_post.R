@@ -49,9 +49,5 @@ post_samples <- samples_models(data = data,
                                iter_sampling = iter_sampling,
                                num_cores = 14)
 
-map_models <- post_samples$df_post_ord %>% 
-  mutate(model_id = paste0("M", row_number())) %>%
-  dplyr::select(model_id, model)
-
 # save results
 save(post_samples, file = "data/logistic_regression/var_sel/samples_mcmc.RData")
