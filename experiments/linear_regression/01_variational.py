@@ -100,6 +100,7 @@ for dim in range(10,101,10):
     q_dist = model.fit(
         num_iter=10000+dim*500,
         max_grad_norm=1.0,
+        return_elbo=False
         optimizer_cls=torch.optim.Adam,
         optimizer_kwargs={'lr': 1e-3},
         scheduler_cls=torch.optim.lr_scheduler.LambdaLR,

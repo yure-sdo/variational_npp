@@ -171,7 +171,7 @@ all_samples <- bind_rows(
   mutate(parameter = factor(parameter, levels = params))
 
 log_reg_marginals <- ggplot(all_samples, aes(x = value, color = source, fill = source)) +
-  geom_density(alpha = 0.25, adjust = 2) +
+  geom_density(alpha = 0.25) +
   facet_wrap(~ parameter, scales = "free", ncol = 2) +
   theme_minimal() +
   theme(
@@ -207,7 +207,7 @@ or_samples <- or_samples |>
   filter(parameter != "OR(race)" | value <= upper_limit)
 
 log_reg_or <- ggplot(or_samples, aes(x = value, color = source, fill = source)) +
-  geom_density(alpha = 0.25, adjust = 2) +
+  geom_density(alpha = 0.25) +
   facet_wrap(~ parameter, scales = "free", ncol = 2) +
   theme_minimal() +
   theme(
@@ -241,7 +241,7 @@ all_samples <- bind_rows(
   mutate(parameter = factor(parameter, levels = params))
 
 poi_reg_marginals <- ggplot(all_samples, aes(x = value, color = source, fill = source)) +
-  geom_density(alpha = 0.25, adjust = 2) +
+  geom_density(alpha = 0.25) +
   facet_wrap(~ parameter, scales = "free", ncol = 2) +
   theme_minimal() +
   theme(

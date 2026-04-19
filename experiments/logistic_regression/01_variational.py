@@ -99,8 +99,7 @@ with torch.no_grad():
 
 q = vi_model.fit(
     num_iter=20000,
-    max_grad_norm=torch.inf,
-    optimizer_cls = torch.optim.SGD,
+    return_elbo=False,
     optimizer_kwargs = {'lr': 1e-3}
 )
 

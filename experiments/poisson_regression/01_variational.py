@@ -102,13 +102,10 @@ vi_model = VariationalNPP(
 
 with torch.no_grad():
     vi_model.mu[:-1] = hist_mle
-    vi_model.mu[-1] = -5
-    vi_model.L_raw[-1,-1] = -10
 
 q = vi_model.fit(
-    num_iter=30000,
-    max_grad_norm=10.0,
-    optimizer_cls=torch.optim.SGD,
+    num_iter=20000,
+    return_elbo=False,
     optimizer_kwargs={'lr': 1e-3}
 )
 
