@@ -5,6 +5,20 @@ from scipy.interpolate import interp1d
 
 
 def lognc_laplace(eta, log_lik_hist, prior_dist_theta, max_iter=500, lr=1e-2):
+        """
+    Laplace approximation of the log normalizing constant
+    using a second-order expansion around the MAP estimate.
+
+    Args:
+        eta (float or Tensor): Tempering parameter in [0, 1].
+        log_lik_hist (callable): Log-likelihood of historical data.
+        prior_dist_theta (Distribution): Prior over theta.
+        max_iter (int): Maximum number of LBFGS iterations.
+        lr (float): Learning rate for LBFGS.
+
+    Returns:
+        float: Approximation of log c0(eta).
+    """
     dim = int(torch.tensor(prior_dist_theta.event_shape).prod())
 
     theta = torch.zeros(dim, requires_grad=True)
@@ -47,6 +61,19 @@ def lognc_laplace(eta, log_lik_hist, prior_dist_theta, max_iter=500, lr=1e-2):
 
 
 def lognc_fn(n_points, log_lik_hist, prior_dist_theta):
+    """
+    Build an interpolated approximation of log c0(eta).
+    Computes log c0(eta) at a grid of eta values using the Laplace
+    approximation, then fits a smooth interpolant.
+
+    Args:
+        n_points (int): Number of grid points in [0, 1].
+        log_lik_hist (callable): Log-likelihood of historical data.
+        prior_dist_theta (Distribution): Prior over theta.
+
+    Returns:
+        callable: Function mapping eta -> log C(eta).
+    """
     etas = np.linspace(0, 1, n_points)
 
     logncs = []

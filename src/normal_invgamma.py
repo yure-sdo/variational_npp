@@ -1,52 +1,26 @@
-# import torch
-
-# class NormalInvGamma(torch.nn.Module):
-#     def __init__(self, mean, cov, shape, rate):
-#         super().__init__()
-#         self.mean = mean
-#         self.cov = cov
-#         self.cov_chol = torch.linalg.cholesky(cov)
-#         self.dim = mean.numel()
-
-#         self.shape = shape
-#         self.rate = rate
-#         self.gamma_dist = torch.distributions.Gamma(self.shape, self.rate)
-
-#     def rsample(self):
-#         gamma_sample = self.gamma_dist.rsample()
-#         sigma2 = 1.0 / gamma_sample
-#         log_sigma2 = torch.log(sigma2)
-
-#         eps = torch.randn(self.dim)
-#         beta = self.mean + torch.sqrt(sigma2) * (eps @ self.cov_chol.T)
-
-#         return torch.cat([beta, log_sigma2])
-    
-#     def log_prob(self, theta):
-#         beta = theta[:self.dim]
-#         log_sigma2 = theta[self.dim]
-#         sigma2 = torch.exp(log_sigma2).clamp(min=1e-12)
-
-#         lp_sigma2 = (self.shape * torch.log(self.rate) 
-#                      - torch.lgamma(self.shape)
-#                      - (self.shape + 1.0) * log_sigma2 
-#                      - self.rate / sigma2)
-
-#         diff = beta - self.mean
-#         z = torch.linalg.solve_triangular(self.cov_chol, diff.unsqueeze(-1), upper=False).squeeze(-1)
-#         maha = (z**2).sum(dim=-1)
-#         log_det_cov = 2.0 * torch.log(torch.diagonal(self.cov_chol)).sum()
-#         log_det_total = self.dim * log_sigma2 + log_det_cov
-#         lp_beta = -0.5 * (self.dim * torch.log(torch.tensor(2.0 * torch.pi)) + log_det_total + maha / sigma2)
-
-#         jacobian = log_sigma2
-
-#         return lp_sigma2 + lp_beta + jacobian
 import math
 import torch
 
-
 class NormalInvGamma(torch.nn.Module):
+    """
+    Normal-Inverse-Gamma distribution over (beta, log_sigma).
+
+    This class represents a joint distribution where:
+        sigma^2 ~ Inverse-Gamma(a, b)
+        beta | sigma^2 ~ Normal(mu0, sigma^2 * V0)
+
+    The parameterization uses log(sigma) instead of sigma^2 directly for
+    improved numerical stability and unconstrained optimization.
+
+    The full parameter vector is:
+        theta = [beta (d,), log_sigma (1,)]
+
+    Args:
+        mu0 (Tensor): Prior mean of beta, shape (d,).
+        V0 (Tensor): Prior covariance scaling matrix, shape (d, d).
+        a (float): Shape parameter of the Inverse-Gamma distribution.
+        b (float): Rate parameter of the Inverse-Gamma distribution.
+    """
     def __init__(self, mu0, V0, a, b):
         super().__init__()
         self.register_buffer('mu0', mu0)
@@ -61,6 +35,18 @@ class NormalInvGamma(torch.nn.Module):
         self.log_2pi_d = float(self.d) * math.log(2.0 * math.pi)
 
     def log_prob(self, theta):
+        """
+        Compute the joint log-probability log p(beta, sigma^2) with a change of
+        variables from sigma^2 to log_sigma.
+
+        Args:
+            theta (Tensor): Input tensor of shape (..., d + 1), where:
+                - theta[..., :d] corresponds to beta
+                - theta[..., d] corresponds to log_sigma
+
+        Returns:
+            Tensor: Log-probability values with shape (...,).
+        """
         beta = theta[..., :self.d]
         log_sigma = theta[..., self.d]
         sigma2 = torch.exp(2.0 * log_sigma)
@@ -70,6 +56,7 @@ class NormalInvGamma(torch.nn.Module):
                      - (self.a + 1.0) * torch.log(sigma2)
                      - self.b / sigma2)
 
+        # Mahalanobis distance
         diff = beta - self.mu0
         z = torch.linalg.solve_triangular(self.L, diff.unsqueeze(-1), upper=False).squeeze(-1)
         maha = (z * z).sum(dim=-1)
@@ -77,12 +64,23 @@ class NormalInvGamma(torch.nn.Module):
         log_det_total = self.log_det_V0 + self.d * torch.log(sigma2)
         lp_beta = -0.5 * (self.log_2pi_d + log_det_total + maha / sigma2)
 
+        # jacobian term
         jac = self._log2 + 2.0 * log_sigma
 
         return lp_sigma2 + lp_beta + jac
 
 
     def rsample(self, sample_shape=torch.Size()):
+        """
+        Draw reparameterized samples from the distribution.
+
+        Args:
+            sample_shape (torch.Size, optional): Shape of the sample batch.
+
+        Returns:
+            Tensor: Samples of shape sample_shape + (d + 1,), where each sample is:
+                [beta, log_sigma]
+        """
         gamma = torch.distributions.Gamma(self.a, self.b).rsample(sample_shape)
         sigma2 = 1.0 / gamma
         log_sigma = 0.5 * torch.log(sigma2)
