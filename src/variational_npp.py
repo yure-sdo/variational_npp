@@ -1,4 +1,5 @@
 import torch
+from lognc import lognc_fn
 
 class VariationalNPP(torch.nn.Module):
     def __init__(self, dim_theta, log_lik_curr, log_lik_hist,
@@ -24,7 +25,7 @@ class VariationalNPP(torch.nn.Module):
         L = L_tril + torch.diag(L_diag)
         return torch.distributions.MultivariateNormal(self.mu, scale_tril=L)
 
-    def elbo(self, n_samples = 1):
+    def elbo_grad(self, n_samples = 1):
         q = self.get_q_dist()
         elbo_acc = 0.0
 
@@ -51,6 +52,32 @@ class VariationalNPP(torch.nn.Module):
             elbo_acc += term
 
         return (elbo_acc / n_samples) + q.entropy()
+    
+    def eval_elbo(self, n_samples=1000, n_points_interp=20):
+        q = self.get_q_dist()
+        elbo = 0.0
+        logc0 = lognc_fn(n_points_interp, self.log_lik_hist, self.prior_theta)
+        
+        with torch.no_grad():
+            for _ in range(n_samples):
+                sample = q.rsample()
+                theta = sample[:self.dim_theta]
+                alpha = sample[self.dim_theta]
+                eta = torch.sigmoid(alpha)
+
+                ll_curr = self.log_lik_curr(theta)
+                ll_hist = self.log_lik_hist(theta)
+                l_prior_theta = self.prior_theta.log_prob(theta)
+                l_prior_eta = self.prior_eta.log_prob(eta)
+
+                log_jac = -torch.log(eta) - torch.log1p(-eta)
+
+                term = (ll_curr + eta * ll_hist + l_prior_theta + l_prior_eta
+                        - logc0(eta) - log_jac)
+                
+                elbo += term
+
+        return ((elbo / n_samples) + q.entropy()).detach().numpy()
 
     def fit(
         self, 
@@ -68,7 +95,7 @@ class VariationalNPP(torch.nn.Module):
 
         for i in range(num_iter):
             optimizer.zero_grad()
-            loss = -self.elbo(n_samples = n_samples)
+            loss = -self.elbo_grad(n_samples = n_samples)
             loss.backward()
 
             if max_grad_norm is not None:
@@ -79,4 +106,4 @@ class VariationalNPP(torch.nn.Module):
             if scheduler:
                 scheduler.step()
 
-        return self.get_q_dist()
+        return self.get_q_dist(), self.eval_elbo()
