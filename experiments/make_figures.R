@@ -5,6 +5,8 @@ library(expm)
 library(transport)
 library(ggforce)
 
+method_colors <- c("Variational" = "#377EB8", "Approx. MCMC" = "#E41A1C", "Exact MCMC" = "#4DAF4A")
+
 # linear regression -------------------------------------------------------
 
 variational_data <- read_parquet("data/linear_regression/results_variational.parquet")
@@ -14,15 +16,17 @@ exact_mcmc_long_data <- read_parquet("data/linear_regression/results_exact_mcmc_
 
 time <- bind_rows(
   variational_data |> transmute(dim, time_seconds, Method = "Variational"),
-  approx_mcmc_data |>  transmute(dim, time_seconds, Method = "Approximate MCMC"),
-  tibble(dim = 10, time_seconds = NA, Method = "Exact MCMC") # added to merge legends later
+  approx_mcmc_data |>  transmute(dim, time_seconds, Method = "Approx. MCMC"),
+  tibble(dim = 10, time_seconds = NA, Method = "Exact MCMC")
 )
 
 plot_time <- ggplot(time, aes(x = dim, y = time_seconds, color = Method)) +
   geom_line(linewidth = 1) +
   geom_point(size = 3) +
   labs(title = expression("Runtime"), x = "Dimension (p)", y = "Time (seconds)") +
-  theme_minimal()
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold")) +
+  scale_color_manual(values = method_colors) 
 
 to_matrix <- function(x, dim_size) {
   if (is.matrix(x)) return(x)
@@ -70,7 +74,7 @@ for (d in seq(10, 100, by = 10)) {
     dim = d,
     `Exact MCMC` = w2_exact,
     Variational = w2_var,
-    `Approximate MCMC` = w2_approx
+    `Approx. MCMC` = w2_approx
   )
 }
 
@@ -86,7 +90,9 @@ plot_w2 <- ggplot(df_w2, aes(x = dim, y = W2, color = Method)) +
     x = "Dimension (p)",
     y = expression(W[2] / sqrt(p))
   ) +
-  theme_minimal()
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold")) +
+  scale_color_manual(values = method_colors)
 
 w2_pred_results <- list()
 
@@ -110,7 +116,7 @@ for (d in seq(10, 100, by = 10)) {
     dim = d,
     `Exact MCMC` = val_exact,
     Variational = val_var,
-    `Approximate MCMC` = val_approx
+    `Approx. MCMC` = val_approx
   )
 }
 
@@ -126,15 +132,17 @@ plot_w2_pred <- ggplot(df_w2_pred, aes(x = dim, y = W2, color = Method)) +
     x = "Dimension (p)",
     y = expression(W[2])
   ) +
-  theme_minimal()
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold")) +
+  scale_color_manual(values = method_colors)
 
 combined_plot <- (plot_time + plot_w2 + plot_w2_pred) +
   plot_layout(ncol = 3, guides = "collect") &
-  theme(legend.position = "bottom")
+  theme(legend.position = "bottom", legend.title = element_blank())
 
 df_pred_density <- bind_rows(
   variational_data |> transmute(dim, Method = "Variational", y = y_samples),
-  approx_mcmc_data |> transmute(dim, Method = "Approximate MCMC", y = y_samples),
+  approx_mcmc_data |> transmute(dim, Method = "Approx. MCMC", y = y_samples),
   exact_mcmc_data |> transmute(dim, Method = "Exact MCMC", y = y_samples)
 ) |> unnest(cols = y)
 
@@ -142,12 +150,15 @@ plot_pred <- ggplot(df_pred_density, aes(x = y, color = Method, linetype = Metho
   geom_density(linewidth = 1) +
   facet_wrap(~ dim, scales = "free", ncol = 4) +
   labs(
-    title = "Posterior predictive distributions",
     x = "y",
     y = "Density"
   ) +
   theme_minimal() +
-  theme(legend.position = "bottom")
+  theme(
+    legend.position = "bottom",
+    strip.text = element_text(size = 12, face = "bold")
+  ) +
+  scale_color_manual(values = method_colors)
 
 ggsave("figures/linear_regression_comparison.png", plot = combined_plot, width = 12, height = 5)
 ggsave("figures/linear_regression_predictives.png", plot = plot_pred, width = 10, height = 6)
@@ -161,7 +172,7 @@ params <- c("(Intercept)", "age", "race", "treatment", "cd4", "eta")
 
 all_samples <- bind_rows(
   variational_samples |> mutate(source = "Variational"),
-  mcmc_samples |> mutate(source = "MCMC")
+  mcmc_samples |> mutate(source = "Approx. MCMC")
 ) |> 
   pivot_longer(
     cols = all_of(params),
@@ -172,12 +183,16 @@ all_samples <- bind_rows(
 
 log_reg_marginals <- ggplot(all_samples, aes(x = value, color = source, fill = source)) +
   geom_density(alpha = 0.25) +
-  facet_wrap(~ parameter, scales = "free", ncol = 2) +
+  facet_wrap(~ parameter, scales = "free", ncol = 2,
+             labeller = as_labeller(function(x) ifelse(x == "eta", "\u03b7", x))) +
   theme_minimal() +
   theme(
     legend.position = "bottom",
-    legend.title = element_blank()
+    legend.title = element_blank(),
+    strip.text = element_text(size = 12, face = "bold")
   ) +
+  scale_color_manual(values = method_colors) +
+  scale_fill_manual(values = method_colors) +
   labs(x = NULL, y = "Density")
 
 or_samples <- all_samples |>
@@ -202,18 +217,26 @@ or_samples <- or_samples |>
 # filter OR(race) due to heavy tail
 or_samples <- or_samples |>
   group_by(parameter) |>
-  mutate(upper_limit = quantile(value, 0.98)) |>
+  mutate(upper_limit = quantile(value, 0.99)) |>
   ungroup() |>
   filter(parameter != "OR(race)" | value <= upper_limit)
 
 log_reg_or <- ggplot(or_samples, aes(x = value, color = source, fill = source)) +
+  geom_vline(
+    data = ~ filter(.x, parameter %in% c("OR(age)", "OR(race)", "OR(treatment)", "OR(cd4)")),
+    aes(xintercept = 1), linetype = "dashed", color = "black", linewidth = 0.7
+  ) +
   geom_density(alpha = 0.25) +
-  facet_wrap(~ parameter, scales = "free", ncol = 2) +
+  facet_wrap(~ parameter, scales = "free", ncol = 2,
+             labeller = as_labeller(function(x) ifelse(x == "eta", "\u03b7", x))) +
   theme_minimal() +
   theme(
     legend.position = "bottom",
-    legend.title = element_blank()
+    legend.title = element_blank(),
+    strip.text = element_text(size = 12, face = "bold")
   ) +
+  scale_color_manual(values = method_colors) +
+  scale_fill_manual(values = method_colors) +
   labs(x = NULL, y = "Density")
 
 ggsave("figures/logistic_regression_marginals.png", log_reg_marginals, width = 10, height = 6)
@@ -224,14 +247,13 @@ ggsave("figures/logistic_regression_odds_ratio.png", log_reg_or, width = 10, hei
 variational_samples <- read_parquet("data/poisson_regression/samples_variational.parquet")
 mcmc_samples <- read_parquet("data/poisson_regression/samples_approx_mcmc.parquet")
 
-
 params <- c("(Intercept)", "interval(0.26, 0.54]", "interval(0.54, 0.89]",
             "interval(0.89, 1.63]", "interval(1.63, inf]", "treatment",
             "sex", "cage", "node_bin", "eta")
 
 all_samples <- bind_rows(
   variational_samples |> mutate(source = "Variational"),
-  mcmc_samples |> mutate(source = "MCMC")
+  mcmc_samples |> mutate(source = "Approx. MCMC")
 ) |> 
   pivot_longer(
     cols = all_of(params),
@@ -242,12 +264,16 @@ all_samples <- bind_rows(
 
 poi_reg_marginals <- ggplot(all_samples, aes(x = value, color = source, fill = source)) +
   geom_density(alpha = 0.25) +
-  facet_wrap(~ parameter, scales = "free", ncol = 2) +
+  facet_wrap(~ parameter, scales = "free", ncol = 2,
+             labeller = as_labeller(function(x) ifelse(x == "eta", "\u03b7", x))) +
   theme_minimal() +
   theme(
     legend.position = "bottom",
-    legend.title = element_blank()
+    legend.title = element_blank(),
+    strip.text = element_text(size = 12, face = "bold")
   ) +
+  scale_color_manual(values = method_colors) +
+  scale_fill_manual(values = method_colors) +
   labs(x = NULL, y = "Density")
 
 ggsave("figures/poisson_regression_marginals.png", poi_reg_marginals, width = 10, height = 6)
