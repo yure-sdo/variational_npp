@@ -4,3 +4,5 @@
 .Ruserdata
 *.Rproj
 __pycache__/
+lm_npp_prior
+lm_npp_approx
