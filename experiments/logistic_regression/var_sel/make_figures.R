@@ -3,23 +3,27 @@ library(patchwork)
 
 source("experiments/logistic_regression/var_sel/model_prob_var.R")
 
-df_ml <- df_mcmc %>%
+df_bf <- df_mcmc %>%
   left_join(df_var, by = "model_id") %>%
-  select(model_id, ml.x, ml.y) %>%
+  dplyr::select(model_id, post_model.x, post_model.y) %>%
   pivot_longer(
-    cols = c(ml.x, ml.y),
+    cols = c(post_model.x, post_model.y),
     names_to = "type",
-    values_to = "value"
+    values_to = "post_model"
   ) %>%
+  group_by(type) %>%
+  mutate(value = post_model / post_model[model_id == "M1"]) %>% 
+  ungroup() %>%
   mutate(model_id = factor(model_id, levels = map_models$model_id))
-df_ml$type <- recode(df_ml$type,
-                       ml.x = "Bridge Sampling",
-                       ml.y = "Variational Inference")
-df_ml$type <- factor(df_ml$type, levels = c("Bridge Sampling", "Variational Inference"))
 
-plot_ml <- ggplot(df_ml, aes(x = model_id, y = value, fill = type)) +
-  geom_col(position = "dodge") + # side-by-side
-  labs(x = "", y = "Marginal Likelihood", fill = "") +
+df_bf$type <- recode(df_bf$type,
+                     post_model.x = "Bridge Sampling",
+                     post_model.y = "Variational Inference")
+df_bf$type <- factor(df_bf$type, levels = c("Bridge Sampling", "Variational Inference"))
+
+plot_bf <- ggplot(df_bf, aes(x = model_id, y = value, fill = type)) +
+  geom_col(position = "dodge") +
+  labs(x = "", y = "Bayes Factor") +
   scale_fill_manual(name = NULL,
                     values = c("Bridge Sampling" = "#66A8D0", "Variational Inference" = "#D08E66")) +
   theme_bw() +
@@ -38,21 +42,22 @@ plot_ml <- ggplot(df_ml, aes(x = model_id, y = value, fill = type)) +
         legend.text = element_text(size = 16)) +
   theme(axis.text.x = element_blank()) +
   scale_y_continuous(labels = scales::label_scientific(digits = 2))
-plot_ml
 
 df_post <- df_mcmc %>%
   left_join(df_var, by = "model_id") %>%
-  select(model_id, post_model.x, post_model.y) %>%
+  dplyr::select(model_id, post_model.x, post_model.y) %>%
   pivot_longer(
     cols = c(post_model.x, post_model.y),
     names_to = "type",
     values_to = "value"
   ) %>%
   mutate(model_id = factor(model_id, levels = map_models$model_id)) 
+
 df_post$type <- recode(df_post$type,
                        post_model.x = "Bridge Sampling",
                        post_model.y = "Variational Inference")
 df_post$type <- factor(df_post$type, levels = c("Bridge Sampling", "Variational Inference"))
+
 
 plot_post <- ggplot(df_post, aes(x = model_id, y = value, fill = type)) +
   geom_col(position = "dodge") + # side-by-side
@@ -73,9 +78,9 @@ plot_post <- ggplot(df_post, aes(x = model_id, y = value, fill = type)) +
         axis.text = element_text(size = 16),   # Axis tick labels
         legend.title = element_text(size = 18),
         legend.text = element_text(size = 16))
-plot_post
 
-plot <- plot_ml / plot_post
+# 5. Combine and Save Plot
+plot <- plot_bf / plot_post
 plot
 
 ggsave("figures/logistic_regression_var_sel_model_prob.png", plot, width = 10, height = 8)

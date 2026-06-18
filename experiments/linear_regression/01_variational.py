@@ -71,7 +71,8 @@ for dim in range(10,101,10):
         prior_dist=prior_dist_theta,
         init_params=hist_mle,
         step_size=1e-4,
-        n_iter_per_step=1
+        n_iter_per_step=1,
+        n_burnin_steps=200
     )
 
     model = VariationalNPP(
@@ -96,11 +97,10 @@ for dim in range(10,101,10):
 
     start = time.time()
 
-    sgld.warmup(steps=200)
     q_dist = model.fit(
         num_iter=10000+dim*500,
         max_grad_norm=1.0,
-        return_elbo=False
+        return_elbo=False,
         optimizer_cls=torch.optim.Adam,
         optimizer_kwargs={'lr': 1e-3},
         scheduler_cls=torch.optim.lr_scheduler.LambdaLR,

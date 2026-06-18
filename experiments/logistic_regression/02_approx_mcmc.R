@@ -25,7 +25,8 @@ a0 <- seq(0, 1, length.out = 20)
 
 logncfun <- function(a0, ...){
   hdbayes::glm.npp.lognc(
-    formula = formula, family = family, histdata = histdata, a0 = a0, ...
+    formula = formula, family = family, histdata = histdata, a0 = a0,
+    beta.sd = c(5,1,1,1,1), ...
   )
 }
 
@@ -46,6 +47,7 @@ a0.lognc <- data.frame( do.call(rbind, a0.lognc) )
 fit.npp <- glm.npp(
   formula = formula,
   family = family,
+  beta.sd = c(5,1,1,1,1),
   data.list = data.list,
   a0.lognc = a0.lognc$a0,
   lognc = matrix(a0.lognc$lognc, ncol = 1),

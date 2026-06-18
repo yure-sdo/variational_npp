@@ -5,7 +5,7 @@ from scipy.interpolate import interp1d
 
 
 def lognc_laplace(eta, log_lik_hist, prior_dist_theta, max_iter=500, lr=1e-2):
-        """
+    """
     Laplace approximation of the log normalizing constant
     using a second-order expansion around the MAP estimate.
 

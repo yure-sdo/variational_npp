@@ -33,8 +33,11 @@ elicit_beta_mean_cv <- function(m0, v0 = NULL, cv = 1) {
 # function to compute prior model probabilities
 logp0 <- function(formula,
                   ...) {
+  n_pred <- length(attr(terms(formula), "term.labels"))
+  beta_sd <- c(5, rep(1, n_pred))
   hdbayes::glm.npp.lognc(
     formula = formula,
+    beta.sd = beta_sd,
     ...
   )
 }
@@ -57,6 +60,7 @@ post_beta <- function(formula,
                       lambda0,
                       iter_warmup,
                       iter_sampling) {
+  n_pred <- length(attr(terms(formula), "term.labels"))
   a0.lognc <- lapply(a0_seq, 
                      logncfun, 
                      formula = formula, 
@@ -66,7 +70,7 @@ post_beta <- function(formula,
                      iter_sampling = iter_sampling, 
                      chains = 4, 
                      refresh = 0,
-                     beta.sd = c0
+                     beta.sd = c(5, rep(1, n_pred))
   )
   a0.lognc <- data.frame(do.call(rbind, a0.lognc))
   fit <- hdbayes::glm.npp(formula, 
@@ -80,7 +84,7 @@ post_beta <- function(formula,
                           iter_sampling = iter_sampling, 
                           chains = 4, 
                           refresh = 0,
-                          beta.sd = c0
+                          beta.sd = c(5, rep(1, n_pred))
   )
 }
 
@@ -104,6 +108,7 @@ samples_models <- function(data,
                            iter_warmup,
                            iter_sampling,
                            num_cores = 10) {
+  
   current_data <- data[[1]]
   hist_data <- data[[2]]
   
@@ -138,8 +143,7 @@ samples_models <- function(data,
     iter_warmup = iter_warmup,
     iter_sampling = iter_sampling,
     chains = 4,
-    refresh = 0,
-    beta.sd = d0
+    refresh = 0
   )
   
   post_betam  <- parLapply(

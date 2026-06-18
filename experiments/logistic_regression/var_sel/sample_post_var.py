@@ -55,18 +55,21 @@ def train_model(model_info, hist_data, curr_data):
         logits = x_curr @ theta
         probs = torch.sigmoid(logits).clamp(1e-9, 1-1e-9)
         return (y_curr * torch.log(probs) + (1 - y_curr) * torch.log(1 - probs)).sum()
-
-    prior_dist_theta = torch.distributions.MultivariateNormal(loc=torch.zeros(p), scale_tril=10.0*torch.eye(p))
+    
+    prior_dist_theta = torch.distributions.MultivariateNormal(
+        loc=torch.zeros(p), 
+        scale_tril=torch.diag(torch.cat((torch.tensor([5.0]), torch.ones(p-1))))
+    )
     prior_dist_eta = torch.distributions.Beta(1,1)
 
     sgld = SamplerSGLD(
         log_lik_fn=log_lik_hist,
         prior_dist=prior_dist_theta,
         init_params=hist_mle,
-        step_size=5e-3,
-        n_iter_per_step=10
+        step_size=1e-2,
+        n_iter_per_step=1,
+        n_burnin_steps=1000
     )
-    sgld.warmup(steps=1000)
 
     vi_model = VariationalNPP(
         dim_theta=len(hist_mle),
@@ -82,8 +85,6 @@ def train_model(model_info, hist_data, curr_data):
 
     q, elbo = vi_model.fit(
         num_iter=20000,
-        max_grad_norm=torch.inf,
-        optimizer_cls=torch.optim.SGD,
         optimizer_kwargs={'lr': 1e-3}
     )
     
@@ -114,21 +115,21 @@ if __name__ == '__main__':
     curr_data['cd4'] = (curr_data['cd4'] - cd4_mean) / cd4_std
 
     map_models = {
-        "M1": ["cd4"], 
-        "M2": ["treatment", "cd4"],
-        "M3": ["race", "cd4"],
-        "M4": ["age", "cd4"], 
-        "M5": ["age", "treatment", "cd4"], 
-        "M6": ["treatment", "race", "cd4"], 
-        "M7": ["age", "race", "cd4"], 
-        "M8": ["age", "treatment", "race", "cd4"], 
-        "M9": ["treatment"], 
-        "M10": ["age", "treatment"], 
-        "M11": ["age"], 
-        "M12": ["race"], 
-        "M13": ["treatment", "race"], 
-        "M14": ["age", "treatment", "race"], 
-        "M15": ["age", "race"]
+        "M1": ["age", "treatment", "race", "cd4"],
+        "M2": ["age", "treatment", "cd4"],
+        "M3": ["treatment", "race", "cd4"],
+        "M4": ["treatment", "cd4"],
+        "M5": ["age", "race", "cd4"],
+        "M6": ["age", "cd4"],
+        "M7": ["race", "cd4"],
+        "M8": ["cd4"],
+        "M9": ["age", "treatment", "race"],
+        "M10": ["age", "treatment"],
+        "M11": ["treatment", "race"],
+        "M12": ["age", "race"],
+        "M13": ["treatment"],
+        "M14": ["age"],
+        "M15": ["race"]
     }
 
     start = time.perf_counter()

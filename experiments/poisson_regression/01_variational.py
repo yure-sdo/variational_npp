@@ -78,7 +78,7 @@ with torch.no_grad():
     hist_mle = poisson_mle(X_hist, Y_hist, log_exposure_hist)
     curr_mle = poisson_mle(X_curr, Y_curr, log_exposure_curr)
 
-prior_dist_theta = torch.distributions.MultivariateNormal(loc=torch.zeros(9), scale_tril=10.0*torch.eye(9))
+prior_dist_theta = torch.distributions.MultivariateNormal(loc=torch.zeros(9), scale_tril=torch.diag(torch.tensor([5.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0])))
 prior_dist_eta = torch.distributions.Beta(1,1)
 
 sgld = SamplerSGLD(
@@ -86,10 +86,9 @@ sgld = SamplerSGLD(
     prior_dist=prior_dist_theta,
     init_params=hist_mle,
     step_size=1e-8,
-    n_iter_per_step=1
+    n_iter_per_step=1,
+    n_burnin_steps=1000
 )
-
-sgld.warmup(steps=1000)
 
 vi_model = VariationalNPP(
     dim_theta=len(hist_mle),

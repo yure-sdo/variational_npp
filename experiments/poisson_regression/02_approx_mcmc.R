@@ -53,12 +53,14 @@ offset.list <- list(curr_pseudo$log_exposure, hist_pseudo$log_exposure)
 fmla   <- failcens ~ interval + treatment + sex + cage + node_bin
 family <- poisson(link = "log")
 pars   <- names(coefficients(fit.curr))
+beta.sd <- c(5, 1, 1, 1, 1, 1, 1, 1, 1)
 
 a0 <- seq(0, 1, length.out = 20)
 
 logncfun <- function(a0, ...){
   hdbayes::glm.npp.lognc(
-    formula = fmla, family = family, histdata = hist_pseudo, a0 = a0, ...
+    formula = fmla, family = family, histdata = hist_pseudo, a0 = a0, 
+    beta.sd = beta.sd, ...
   )
 }
 
@@ -79,6 +81,7 @@ a0.lognc <- data.frame( do.call(rbind, a0.lognc) )
 fit.npp <- glm.npp(
   formula = fmla,
   family = family,
+  beta.sd = beta.sd,
   data.list = data.list,
   offset.list = offset.list,
   a0.lognc = a0.lognc$a0,

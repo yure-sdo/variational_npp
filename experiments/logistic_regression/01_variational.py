@@ -1,6 +1,5 @@
 import os
 import sys
-import math
 import torch
 import pandas as pd
 
@@ -72,18 +71,17 @@ hist_mle = logreg_mle(x_hist, y_hist)
 curr_mle = logreg_mle(x_curr, y_curr)
 
 # define priors
-prior_dist_theta = torch.distributions.MultivariateNormal(loc=torch.zeros(5), scale_tril=10.0*torch.eye(5))
+prior_dist_theta = torch.distributions.MultivariateNormal(loc=torch.zeros(5), scale_tril=torch.diag(torch.tensor([5.0,1.0,1.0,1.0,1.0])))
 prior_dist_eta = torch.distributions.Beta(1,1)
 
 sgld = SamplerSGLD(
     log_lik_fn=log_lik_hist,
     prior_dist=prior_dist_theta,
     init_params=hist_mle,
-    step_size=5e-3,
-    n_iter_per_step=10
+    step_size=1e-2,
+    n_iter_per_step=1,
+    n_burnin_steps=1000,
 )
-
-sgld.warmup(steps=1000)
 
 vi_model = VariationalNPP(
     dim_theta=len(hist_mle),
@@ -96,6 +94,7 @@ vi_model = VariationalNPP(
 
 with torch.no_grad():
     vi_model.mu[:-1] = hist_mle
+    vi_model.mu[-1] = 10
 
 q = vi_model.fit(
     num_iter=20000,
