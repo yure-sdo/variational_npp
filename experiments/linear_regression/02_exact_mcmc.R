@@ -5,8 +5,8 @@ library(hdbayes)
 all_data <- read_parquet("data/linear_regression/all_data.parquet")
 
 runs <- list(
-  list(chains = 4, iter_warmup = 5000, iter_sampling = 10000, out_file = "data/linear_regression/results_exact_mcmc.parquet")
-  #list(chains = 4, iter_warmup = 50000, iter_sampling = 250000, out_file = "data/linear_regression/results_exact_mcmc_long.parquet")
+  list(chains = 4, iter_warmup = 5000, iter_sampling = 10000, out_file = "data/linear_regression/results_exact_mcmc.parquet"),
+  list(chains = 4, iter_warmup = 50000, iter_sampling = 250000, out_file = "data/linear_regression/results_exact_mcmc_long.parquet")
 )
 
 for(run in runs) {

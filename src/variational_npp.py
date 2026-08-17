@@ -1,5 +1,4 @@
 import torch
-import tqdm
 from lognc import lognc_fn
 
 class VariationalNPP(torch.nn.Module):
@@ -161,7 +160,7 @@ class VariationalNPP(torch.nn.Module):
         optimizer = optimizer_cls(self.parameters(), **optimizer_kwargs)
         scheduler = scheduler_cls(optimizer, **scheduler_kwargs) if scheduler_cls else None
 
-        for i in tqdm.trange(num_iter):
+        for _ in range(num_iter):
             # evaluate gradient
             optimizer.zero_grad()
             loss = -self.elbo_grad(n_samples = n_samples)

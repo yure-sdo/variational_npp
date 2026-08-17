@@ -105,11 +105,15 @@ for (d in seq(10, 100, by = 10)) {
 df_w2_pred <- bind_rows(w2_pred_results) |> 
   pivot_longer(cols = -dim, names_to = "method", values_to = "W2")
 
+dim_plot_idx = c(10, 20, 50, 100)
+
 df_pred_density <- bind_rows(
   variational_data |> transmute(dim, method = "Variational", y = y_samples),
   approx_mcmc_data |> transmute(dim, method = "Approx. MCMC", y = y_samples),
   exact_mcmc_data |> transmute(dim, method = "Exact MCMC", y = y_samples)
-) |> unnest(cols = y)
+) |> 
+  filter(dim %in% dim_plot_idx) |>
+  unnest(cols = y)
 
 extract_beta1_params <- function(data, d, method_name) {
   row_data <- data |> filter(dim == d)
@@ -126,7 +130,7 @@ extract_beta1_params <- function(data, d, method_name) {
 
 df_beta1_params_list <- list()
 
-for (d in seq(10, 100, by = 10)) {
+for (d in dim_plot_idx) {
   df_beta1_params_list[[length(df_beta1_params_list) + 1]] <- extract_beta1_params(variational_data, d, "Variational")
   df_beta1_params_list[[length(df_beta1_params_list) + 1]] <- extract_beta1_params(approx_mcmc_data, d, "Approx. MCMC")
   df_beta1_params_list[[length(df_beta1_params_list) + 1]] <- extract_beta1_params(exact_mcmc_data, d, "Exact MCMC")
@@ -212,8 +216,8 @@ plot_beta1 <- ggplot(df_beta1_density, aes(x = x, y = density, color = method)) 
   scale_color_manual(values = method_colors)
 
 ggsave("figures/linear_regression_comparison.png", plot = combined_plot, width = 12, height = 5)
-ggsave("figures/linear_regression_predictives.png", plot = plot_pred, width = 10, height = 6)
-ggsave("figures/linear_regression_beta1.png", plot = plot_beta1, width = 10, height = 6)
+ggsave("figures/linear_regression_predictives.png", plot = plot_pred, width = 10, height = 3)
+ggsave("figures/linear_regression_beta1.png", plot = plot_beta1, width = 10, height = 3)
 
 # logistic regression -----------------------------------------------------
 
