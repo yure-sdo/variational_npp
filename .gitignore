@@ -1,8 +1,16 @@
+.venv/
 .Rproj.user
 .Rhistory
-.RData
+*.RData
 .Ruserdata
 *.Rproj
 __pycache__/
 lm_npp_prior
 lm_npp_approx
+src/lm_npp_prior
+src/lm_npp_approx
+logs/
+*.parquet
+*.feather
+*.png
+*.pdf
