@@ -16,9 +16,9 @@ mod_posterior <- cmdstan_model("src/lm_npp_approx.stan")
 
 results_approx <- list()
 
-set.seed(0)
-
 for(d in seq(10, 100, by = 10)) {
+  set.seed(0)
+  
   x_vars <- paste0("x_", 0:(d-1))
   
   histdata <- all_data %>%
@@ -48,7 +48,7 @@ for(d in seq(10, 100, by = 10)) {
     a0.lognc <- lapply(
       X = a0,
       FUN = logncfun,
-      iter_warmup = 1000,
+      iter_warmup = 2000,
       iter_sampling = 2000,
       chains = 4,
       parallel_chains = 4,
@@ -65,7 +65,7 @@ for(d in seq(10, 100, by = 10)) {
       data.list = data.list,
       a0.lognc = a0.lognc$a0,
       lognc = matrix(a0.lognc$lognc, ncol = 1),
-      iter_warmup = 5000,
+      iter_warmup = 10000,
       iter_sampling = 10000,
       chains = 4,
       parallel_chains = 4,
@@ -75,40 +75,31 @@ for(d in seq(10, 100, by = 10)) {
     )
   })
   
-  posterior_approx <- as.data.frame(fit.approx)
-  samples_approx <- posterior_approx[, c("(Intercept)", x_vars)]
-  
-  mean_approx <- colMeans(samples_approx)
-  cov_approx <- cov(samples_approx)
-  
-  # sample from the predictive at (1,...,1) ---------------------------------
-  
-  cat("dim", d, ": ", time_approx["elapsed"])
-  
-  x_new <- rep(1, d+1)
-  sigma_draws_approx <- sqrt(fit.approx$sigmasq)
-  y_samples_approx <- as.numeric(as.matrix(samples_approx) %*% x_new) +
-    rnorm(nrow(samples_approx), 0, sigma_draws_approx)
-  
   results_approx[[length(results_approx)+1]] <- list(
     dim = d,
     time_seconds = time_approx["elapsed"],
-    mean = mean_approx,
-    cov = cov_approx,
-    y_samples = y_samples_approx
+    samples = fit.approx %>%
+      as_tibble() %>%
+      select(-starts_with("z")) %>%
+      rename(eta = a0, logit_eta = logit_a0) %>%
+      mutate(log_sigma = 0.5 * log(sigmasq))
   )
 }
 
-df_approx <- bind_rows(
-  lapply(results_approx, function(x) {
-    tibble(
-      dim = x$dim,
-      time_seconds = x$time_seconds,
-      mean = list(x$mean),
-      cov = list(x$cov),
-      y_samples = list(x$y_samples)
+results_approx_long <- lapply(results_approx, function(x) {
+  x$samples <- x$samples %>%
+    pivot_longer(
+      cols = -c(.chain, .iteration, .draw),
+      names_to = "parameter",
+      values_to = "value"
     )
-  })
+  x
+})
+
+results_tbl <- tibble(
+  dim = map_dbl(results_approx_long, "dim"),
+  time_seconds = map_dbl(results_approx_long, ~ .x$time_seconds[["elapsed"]]),
+  samples = map(results_approx_long, "samples")
 )
 
-write_parquet(df_approx, "data/linear_regression/results_approx_mcmc.parquet")
+write_parquet(results_tbl, "data/linear_regression/results_approx_mcmc.parquet")

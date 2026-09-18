@@ -4,6 +4,8 @@ library(hdbayes)
 library(posterior)
 library(arrow)
 
+set.seed(0)
+
 hist <- E1684
 curr <- E1690
 
@@ -67,7 +69,7 @@ logncfun <- function(a0, ...){
 a0.lognc = lapply(
   X = a0, 
   FUN = logncfun,
-  iter_warmup = 1000,
+  iter_warmup = 2000,
   iter_sampling = 2000,
   chains = 4,
   parallel_chains = 4,
@@ -86,7 +88,7 @@ fit.npp <- glm.npp(
   offset.list = offset.list,
   a0.lognc = a0.lognc$a0,
   lognc = matrix(a0.lognc$lognc, ncol = 1),
-  iter_warmup = 5000,
+  iter_warmup = 10000,
   iter_sampling = 10000,
   chains = 4,
   parallel_chains = 4,

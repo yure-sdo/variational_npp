@@ -26,6 +26,7 @@ lm.npp.lognc = function(
   beta.mean = rep(0, p)
   beta.sd   = rep(10, p)
   beta.cov  = diag(beta.sd^2, p)
+  L_beta_cov = t(chol(beta.cov))  # lower-triangular Cholesky, matches Stan's cholesky_decompose
   
   standat = list(
     n0 = n0,
@@ -52,14 +53,16 @@ lm.npp.lognc = function(
   draws = fit$draws(format = "draws_matrix")
   summ  = posterior::summarise_draws(draws)
   
-  ## --- Log unnormalized posterior (exact match to Stan) ---
+  ## --- Log unnormalized posterior (exact match to Stan, in terms of sampled params) ---
   log_density = function(pars, data) {
     
-    beta    = pars[paste0("beta[", 1:data$p, "]")]
-    sigmasq = pars["sigmasq"]
+    beta_raw = pars[paste0("beta_raw[", 1:data$p, "]")]
+    sigmasq  = pars["sigmasq"]
+    
+    beta = data$mean_beta + sqrt(sigmasq) * as.vector(data$L_beta_cov %*% beta_raw)
     
     prior_lp =
-      dmvnorm(beta, mean = data$mean_beta, sigma = data$cov_beta * sigmasq, log = TRUE) +
+      sum(dnorm(beta_raw, mean = 0, sd = 1, log = TRUE)) +
       dinvgamma(sigmasq, shape = data$sigmasq_shape, scale = data$sigmasq_scale, log = TRUE)
     
     mu = drop(data$X0 %*% beta)
@@ -68,7 +71,13 @@ lm.npp.lognc = function(
     prior_lp + data$a0 * ll
   }
   
-  post_samples = as.matrix(draws[, -1, drop = FALSE])
+  standat$L_beta_cov = L_beta_cov  # needed inside log_density
+  
+  ## select only the sampled parameters: beta_raw[1:p] and sigmasq
+  keep_cols = c(paste0("beta_raw[", 1:p, "]"), "sigmasq")
+  post_samples <- draws |>
+    posterior::subset_draws(variable = keep_cols) |>
+    posterior::as_draws_matrix()
   
   lb = c(rep(-Inf, p), 0)
   ub = rep(Inf, p + 1)

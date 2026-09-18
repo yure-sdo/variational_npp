@@ -13,6 +13,7 @@ lm.npp.approx = function(
     iter_warmup       = 1000,
     iter_sampling     = 1000,
     chains            = 4,
+    evaluation_callback = NULL,
     ...
 ) {
   
@@ -56,6 +57,7 @@ lm.npp.approx = function(
   fit = mod$sample(data = standat,
                    iter_warmup = iter_warmup, iter_sampling = iter_sampling, chains = chains,
                    ...)
+  if (!is.null(evaluation_callback)) evaluation_callback(fit, "posterior")
   d   = fit$draws(format = 'draws_df')
   
   ## rename parameters

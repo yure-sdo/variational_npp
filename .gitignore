@@ -4,12 +4,15 @@
 *.RData
 .Ruserdata
 *.Rproj
-__pycache__/
 lm_npp_prior
 lm_npp_approx
 src/lm_npp_prior
 src/lm_npp_approx
+src/.rcpp_cache/
 logs/
+tables/
+figures/
+.rds
 *.parquet
 *.feather
 *.png

@@ -3,12 +3,17 @@
 set -euo pipefail
 
 check_dependencies() {
-    for cmd in uv Rscript; do
+    for cmd in Rscript; do
         if ! command -v "$cmd" &>/dev/null; then
             echo "Error: Required command '$cmd' is not installed or not in PATH." >&2
             exit 1
         fi
     done
+}
+
+ensure_vnpp_compiled() {
+    echo "Checking VNPP Rcpp compilation cache..."
+    Rscript src/compile_vnpp.R
 }
 
 run_step() {
@@ -49,30 +54,39 @@ run_experiment() {
 exp_linear() {
     local dir="experiments/linear_regression"
     local log="logs/linear_regression"
-    run_step 1 4 "Generating data"           "$log/generate_data.log" uv run "$dir/generate_data.py"
-    run_step 2 4 "Running Variational NPP"   "$log/variational.log"   uv run "$dir/variational.py"
-    run_step 3 4 "Running Exact MCMC"        "$log/exact_mcmc.log"    Rscript "$dir/exact_mcmc.R"
-    run_step 4 4 "Running Approximate MCMC"  "$log/approx_mcmc.log"   Rscript "$dir/approx_mcmc.R"
+    run_step 1 8 "Generating data"              "$log/generate_data.log"       Rscript "$dir/generate_data.R"
+    run_step 2 8 "Running short exact MCMC"      "$log/exact_mcmc.log"          Rscript "$dir/exact_mcmc.R"
+    run_step 3 8 "Running long exact MCMC"       "$log/exact_mcmc_long.log"     Rscript "$dir/exact_mcmc_long.R"
+    run_step 4 8 "Running Variational NPP"       "$log/variational.log"         Rscript "$dir/variational.R"
+    run_step 5 8 "Running exact-normalizer VNPP" "$log/variational_exact.log"   Rscript "$dir/variational_exact.R"
+    run_step 6 8 "Running Approximate MCMC"      "$log/approx_mcmc.log"         Rscript "$dir/approx_mcmc.R"
+    run_step 7 8 "Generating figures"            "$log/make_figures.log"        Rscript "$dir/make_figures.R"
+    run_step 8 8 "Generating tables"             "$log/make_table.log"          Rscript "$dir/make_table.R"
 }
 
 exp_linear_sim_study() {
     local dir="experiments/linear_regression/sim_study"
     local log="logs/linear_regression/sim_study"
-    run_step 1 2 "Running Variational NPP"  "$log/variational.log"   uv run "$dir/variational.py"
-    run_step 2 2 "Running Approximate MCMC" "$log/approx_mcmc.log"   Rscript "$dir/approx_mcmc.R"
+    run_step 1 6 "Running Approximate MCMC"       "$log/approx_mcmc.log"       Rscript "$dir/approx_mcmc.R"
+    run_step 2 6 "Running Exact MCMC"             "$log/exact_mcmc.log"         Rscript "$dir/exact_mcmc.R"
+    run_step 3 6 "Running Variational NPP"        "$log/variational.log"        Rscript "$dir/variational.R"
+    run_step 4 6 "Running exact-normalizer VNPP"  "$log/variational_exact.log"  Rscript "$dir/variational_exact.R"
+    run_step 5 6 "Generating tables"              "$log/make_table.log"          Rscript "$dir/make_table.R"
+    run_step 6 6 "Generating figures"             "$log/make_figures.log"        Rscript "$dir/make_figures.R"
 }
 
 exp_logistic() {
     local dir="experiments/logistic_regression"
     local log="logs/logistic_regression"
-    run_step 1 2 "Running Variational NPP"  "$log/variational.log"   uv run "$dir/variational.py"
-    run_step 2 2 "Running Approximate MCMC" "$log/approx_mcmc.log"   Rscript "$dir/approx_mcmc.R"
+    run_step 1 3 "Running Variational NPP"  "$log/variational.log"   Rscript "$dir/variational.R"
+    run_step 2 3 "Running Approximate MCMC" "$log/approx_mcmc.log"   Rscript "$dir/approx_mcmc.R"
+    run_step 3 3 "Generating figures"        "$log/make_figures.log" Rscript "$dir/make_figures.R"
 }
 
 exp_logistic_var_sel() {
     local dir="experiments/logistic_regression/var_sel"
     local log="logs/logistic_regression/var_sel"
-    run_step 1 4 "Running Variational NPP"        "$log/sample_post_var.log" uv run "$dir/sample_post_var.py"
+    run_step 1 4 "Running Variational NPP"        "$log/sample_post_var.log" Rscript "$dir/sample_post_var.R"
     run_step 2 4 "Running Approximate MCMC"       "$log/sample_post.log"     Rscript "$dir/sample_post.R"
     run_step 3 4 "Evaluating model probabilities" "$log/model_prob_var.log"  Rscript "$dir/model_prob_var.R"
     run_step 4 4 "Generating figures"             "$log/make_figures.log"    Rscript "$dir/make_figures.R"
@@ -81,8 +95,9 @@ exp_logistic_var_sel() {
 exp_poisson() {
     local dir="experiments/poisson_regression"
     local log="logs/poisson_regression"
-    run_step 1 2 "Running Variational NPP"  "$log/variational.log"   uv run "$dir/variational.py"
-    run_step 2 2 "Running Approximate MCMC" "$log/approx_mcmc.log"   Rscript "$dir/approx_mcmc.R"
+    run_step 1 3 "Running Variational NPP"  "$log/variational.log"   Rscript "$dir/variational.R"
+    run_step 2 3 "Running Approximate MCMC" "$log/approx_mcmc.log"   Rscript "$dir/approx_mcmc.R"
+    run_step 3 3 "Generating figures"        "$log/make_figures.log" Rscript "$dir/make_figures.R"
 }
 
 show_help() {
@@ -106,6 +121,8 @@ if [ $# -eq 0 ]; then
     show_help
     exit 1
 fi
+
+ensure_vnpp_compiled
 
 for arg in "$@"; do
     case "$arg" in
@@ -135,7 +152,7 @@ for arg in "$@"; do
             show_help
             exit 0
             ;;
-        *)
+        \*)
             echo "Error: Unknown option '$arg'." >&2
             show_help >&2
             exit 1

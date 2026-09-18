@@ -13,13 +13,15 @@ transformed data {
   matrix[p,p] L_cov_beta = cholesky_decompose(cov_beta);
 }
 parameters {
-  vector[p] beta;
+  vector[p] beta_raw;
   real<lower=0> sigmasq;
+}
+transformed parameters {
+  vector[p] beta = mean_beta + sqrt(sigmasq) * (L_cov_beta * beta_raw);
 }
 model {
   vector[n0] mu0 = X0 * beta;
-
   target += inv_gamma_lpdf(sigmasq | sigmasq_shape, sigmasq_scale);
-  target += multi_normal_cholesky_lpdf(beta | mean_beta, L_cov_beta * sqrt(sigmasq));
+  target += std_normal_lpdf(beta_raw);
   target += a0 * normal_lpdf(y0 | mu0, sqrt(sigmasq));
 }
