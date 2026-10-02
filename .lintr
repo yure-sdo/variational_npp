@@ -1,0 +1,11 @@
+linters: linters_with_defaults(
+    line_length_linter(100L),
+    object_name_linter(regexes = c(snake_case_or_matrix = "^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$")),
+    object_length_linter(40L),
+    # Scripts use data-masking (dplyr) and functions from source()d files.
+    object_usage_linter = NULL,
+    # Indentation is owned by styler (tools/style.R).
+    indentation_linter = NULL
+  )
+exclusions: list("renv", "src/.rcpp_cache")
+encoding: "UTF-8"
