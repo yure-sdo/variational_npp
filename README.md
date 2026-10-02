@@ -8,7 +8,7 @@ Code to reproduce the results, figures and tables of
 
 The normalised power prior (NPP) borrows information from a historical dataset by raising its likelihood to a discounting factor $\eta \in [0, 1]$ and placing a prior on $\eta$.
 The normalising constant $c_0(\eta)$ is intractable outside conjugate models, and current approximate MCMC methods estimate it on a grid of $\eta$, which scales poorly with model dimension and data size.
-The paper establishes asymptotic results for the power prior and the NPP, including a Bernstein–von Mises theorem, and uses them to motivate the variational NPP (VNPP): a Gaussian variational approximation to the joint posterior of the model parameters and $\operatorname{logit}(\eta)$, fitted by stochastic optimisation with a Langevin estimate of the gradient of $\log c_0(\eta)$.
+The paper establishes asymptotic results for the power prior and the NPP, including a Bernstein–von Mises theorem, and uses them to motivate the variational NPP (VNPP): a Gaussian variational approximation to the joint posterior of the model parameters and $\mathrm{logit}(\eta)$, fitted by stochastic optimisation with a Langevin estimate of the gradient of $\log c_0(\eta)$.
 
 This repository implements VNPP and runs the applications of the paper, comparing it with MCMC on linear, logistic and Poisson regression.
 
