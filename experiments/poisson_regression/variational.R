@@ -10,9 +10,11 @@ interval_levels <- sort(unique(c(hist_data$interval, curr_data$interval)), metho
 covariates <- c("treatment", "sex", "cage", "node_bin")
 
 build_design <- function(data) {
-  indicators <- vapply(interval_levels[-1],
-                       function(level) as.numeric(data$interval == level),
-                       numeric(nrow(data)))
+  indicators <- vapply(
+    interval_levels[-1],
+    function(level) as.numeric(data$interval == level),
+    numeric(nrow(data))
+  )
   cbind(1, indicators, as.matrix(data[, covariates]))
 }
 
@@ -20,9 +22,10 @@ X_hist <- build_design(hist_data)
 X_curr <- build_design(curr_data)
 
 model <- VNPP(X_curr, curr_data$failcens, X_hist, hist_data$failcens,
-              family = "poisson", offset_curr = curr_data$log_exposure,
-              offset_hist = hist_data$log_exposure, mu0 = rep(0, 9),
-              V0 = diag(c(25, rep(1, 8))), prior_eta = c(1, 1))
+  family = "poisson", offset_curr = curr_data$log_exposure,
+  offset_hist = hist_data$log_exposure, mu0 = rep(0, 9),
+  V0 = diag(c(25, rep(1, 8))), prior_eta = c(1, 1)
+)
 
 start <- proc.time()[["elapsed"]]
 
@@ -36,6 +39,6 @@ q$time_seconds <- proc.time()[["elapsed"]] - start
 cols <- c("(Intercept)", paste0("interval", interval_levels[-1]), covariates)
 q$param_names <- c(cols, "logit_eta")
 q$family <- "poisson"
-q$normalizer <- "langevin"
+q$normaliser <- "langevin"
 
 saveRDS(q, "data/poisson_regression/fit_variational.rds")
