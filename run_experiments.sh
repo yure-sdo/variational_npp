@@ -2,6 +2,9 @@
 
 set -euo pipefail
 
+# All scripts use paths relative to the repository root.
+cd "$(dirname "$0")"
+
 check_dependencies() {
     for cmd in Rscript; do
         if ! command -v "$cmd" &>/dev/null; then
@@ -14,6 +17,11 @@ check_dependencies() {
 ensure_vnpp_compiled() {
     echo "Checking VNPP Rcpp compilation cache..."
     Rscript src/compile_vnpp.R
+}
+
+record_session_info() {
+    echo "Recording session info in logs/session_info.txt..."
+    Rscript src/session_info.R
 }
 
 run_step() {
@@ -54,23 +62,22 @@ run_experiment() {
 exp_linear() {
     local dir="experiments/linear_regression"
     local log="logs/linear_regression"
-    run_step 1 8 "Generating data"              "$log/generate_data.log"       Rscript "$dir/generate_data.R"
-    run_step 2 8 "Running short exact MCMC"      "$log/exact_mcmc.log"          Rscript "$dir/exact_mcmc.R"
-    run_step 3 8 "Running long exact MCMC"       "$log/exact_mcmc_long.log"     Rscript "$dir/exact_mcmc_long.R"
-    run_step 4 8 "Running Variational NPP"       "$log/variational.log"         Rscript "$dir/variational.R"
-    run_step 5 8 "Running exact-normalizer VNPP" "$log/variational_exact.log"   Rscript "$dir/variational_exact.R"
-    run_step 6 8 "Running Approximate MCMC"      "$log/approx_mcmc.log"         Rscript "$dir/approx_mcmc.R"
-    run_step 7 8 "Generating figures"            "$log/make_figures.log"        Rscript "$dir/make_figures.R"
-    run_step 8 8 "Generating tables"             "$log/make_table.log"          Rscript "$dir/make_table.R"
+    run_step 1 7 "Generating data"              "$log/generate_data.log"       Rscript "$dir/generate_data.R"
+    run_step 2 7 "Running exact MCMC"            "$log/exact_mcmc.log"          Rscript "$dir/exact_mcmc.R"
+    run_step 3 7 "Running Variational NPP"       "$log/variational.log"         Rscript "$dir/variational.R"
+    run_step 4 7 "Running exact-normaliser VNPP" "$log/variational_exact.log"   Rscript "$dir/variational_exact.R"
+    run_step 5 7 "Running Approximate MCMC"      "$log/approx_mcmc.log"         Rscript "$dir/approx_mcmc.R"
+    run_step 6 7 "Generating figures"            "$log/make_figures.log"        Rscript "$dir/make_figures.R"
+    run_step 7 7 "Generating tables"             "$log/make_table.log"          Rscript "$dir/make_table.R"
 }
 
 exp_linear_sim_study() {
     local dir="experiments/linear_regression/sim_study"
     local log="logs/linear_regression/sim_study"
-    run_step 1 6 "Running Approximate MCMC"       "$log/approx_mcmc.log"       Rscript "$dir/approx_mcmc.R"
-    run_step 2 6 "Running Exact MCMC"             "$log/exact_mcmc.log"         Rscript "$dir/exact_mcmc.R"
+    run_step 1 6 "Running exact MCMC"             "$log/exact_mcmc.log"        Rscript "$dir/exact_mcmc.R"
+    run_step 2 6 "Running Approximate MCMC"       "$log/approx_mcmc.log"       Rscript "$dir/approx_mcmc.R"
     run_step 3 6 "Running Variational NPP"        "$log/variational.log"        Rscript "$dir/variational.R"
-    run_step 4 6 "Running exact-normalizer VNPP"  "$log/variational_exact.log"  Rscript "$dir/variational_exact.R"
+    run_step 4 6 "Running exact-normaliser VNPP"  "$log/variational_exact.log"  Rscript "$dir/variational_exact.R"
     run_step 5 6 "Generating tables"              "$log/make_table.log"          Rscript "$dir/make_table.R"
     run_step 6 6 "Generating figures"             "$log/make_figures.log"        Rscript "$dir/make_figures.R"
 }
@@ -113,6 +120,9 @@ show_help() {
     echo "  -h, --help       - Show this help message"
     echo ""
     echo "Example: $0 linear poisson"
+    echo ""
+    echo "Environment:"
+    echo "  VNPP_WORKERS     - Number of parallel workers (default: available cores - 1)"
 }
 
 check_dependencies
@@ -122,7 +132,15 @@ if [ $# -eq 0 ]; then
     exit 1
 fi
 
+for arg in "$@"; do
+    if [[ "$arg" == "-h" || "$arg" == "--help" ]]; then
+        show_help
+        exit 0
+    fi
+done
+
 ensure_vnpp_compiled
+record_session_info
 
 for arg in "$@"; do
     case "$arg" in

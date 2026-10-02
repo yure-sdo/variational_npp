@@ -1,11 +1,6 @@
 library(arrow)
 library(cmdstanr)
-library(hdbayes)
-library(mvtnorm)
-library(invgamma)
-library(bridgesampling)
 library(tidyverse)
-
 source("src/lm_npp_lognc.R")
 source("src/lm_npp_approx.R")
 
@@ -16,38 +11,32 @@ mod_posterior <- cmdstan_model("src/lm_npp_approx.stan")
 
 results_approx <- list()
 
-for(d in seq(10, 100, by = 10)) {
+for (d in seq(10, 100, by = 10)) {
   set.seed(0)
-  
-  x_vars <- paste0("x_", 0:(d-1))
-  
-  histdata <- all_data %>%
-    filter(dim == d, dataset == "historical") %>%
+
+  x_vars <- paste0("x_", 0:(d - 1))
+
+  hist_data <- all_data |>
+    filter(dim == d, dataset == "historical") |>
     select(y, all_of(x_vars))
-  
-  currdata <- all_data %>%
-    filter(dim == d, dataset == "current") %>%
+
+  curr_data <- all_data |>
+    filter(dim == d, dataset == "current") |>
     select(y, all_of(x_vars))
-  
-  data.list <- list(currdata, histdata)
-  rhs <- paste(x_vars, collapse = " + ")
-  formula <- as.formula(paste("y ~", rhs))
-  
-  
-  # draw posterior samples --------------------------------------------------
-  
-  a0 <- seq(0, 1, length.out = 20)
-  
-  logncfun <- function(a0, ...){
-    lm.npp.lognc(
-      mod = mod_prior, formula = formula, histdata = histdata, a0 = a0, ...
-    )
+
+  data_list <- list(curr_data, hist_data)
+  formula <- as.formula(paste("y ~", paste(x_vars, collapse = " + ")))
+
+  a0_grid <- seq(0, 1, length.out = 20)
+
+  lognc_fun <- function(a0, ...) {
+    lm_npp_lognc(mod = mod_prior, formula = formula, histdata = hist_data, a0 = a0, ...)
   }
-  
+
   time_approx <- system.time({
-    a0.lognc <- lapply(
-      X = a0,
-      FUN = logncfun,
+    a0_lognc <- lapply(
+      X = a0_grid,
+      FUN = lognc_fun,
       iter_warmup = 2000,
       iter_sampling = 2000,
       chains = 4,
@@ -56,15 +45,15 @@ for(d in seq(10, 100, by = 10)) {
       show_messages = FALSE,
       show_exceptions = FALSE
     )
-    
-    a0.lognc <- data.frame(do.call(rbind, a0.lognc))
-    
-    fit.approx <- lm.npp.approx(
+
+    a0_lognc <- data.frame(do.call(rbind, a0_lognc))
+
+    fit_approx <- lm_npp_approx(
       mod = mod_posterior,
       formula = formula,
-      data.list = data.list,
-      a0.lognc = a0.lognc$a0,
-      lognc = matrix(a0.lognc$lognc, ncol = 1),
+      data_list = data_list,
+      a0_lognc = a0_lognc$a0,
+      lognc = matrix(a0_lognc$lognc, ncol = 1),
       iter_warmup = 10000,
       iter_sampling = 10000,
       chains = 4,
@@ -74,20 +63,20 @@ for(d in seq(10, 100, by = 10)) {
       show_exceptions = FALSE
     )
   })
-  
-  results_approx[[length(results_approx)+1]] <- list(
+
+  results_approx[[length(results_approx) + 1]] <- list(
     dim = d,
     time_seconds = time_approx["elapsed"],
-    samples = fit.approx %>%
-      as_tibble() %>%
-      select(-starts_with("z")) %>%
-      rename(eta = a0, logit_eta = logit_a0) %>%
+    samples = fit_approx |>
+      as_tibble() |>
+      select(-starts_with("z")) |>
+      rename(eta = a0, logit_eta = logit_a0) |>
       mutate(log_sigma = 0.5 * log(sigmasq))
   )
 }
 
 results_approx_long <- lapply(results_approx, function(x) {
-  x$samples <- x$samples %>%
+  x$samples <- x$samples |>
     pivot_longer(
       cols = -c(.chain, .iteration, .draw),
       names_to = "parameter",

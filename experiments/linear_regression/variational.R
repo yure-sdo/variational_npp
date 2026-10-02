@@ -14,11 +14,12 @@ for (dim in seq(10, 100, by = 10)) {
   X_hist <- cbind(1, as.matrix(df_hist[, feature_cols]))
 
   model <- VNPP(X_curr, df_curr$y, X_hist, df_hist$y,
-                mu0 = rep(0, dim + 1), V0 = 100 * diag(dim + 1),
-                a = 2.1, b = 1.1, prior_eta = c(1, 1))
-  
+    mu0 = rep(0, dim + 1), V0 = 100 * diag(dim + 1),
+    a = 2.1, b = 1.1, prior_eta = c(1, 1)
+  )
+
   start <- proc.time()[["elapsed"]]
-  
+
   q <- model$fit(
     warmup_method = "adam",
     num_iter = 20000,
@@ -28,13 +29,13 @@ for (dim in seq(10, 100, by = 10)) {
     gamma = c(0.09 / dim, 0),
     batch = c(4, 0.0)
   )
-  
+
   q$dim <- dim
   q$time_seconds <- proc.time()[["elapsed"]] - start
   q$param_names <- c("(Intercept)", feature_cols, "log_sigma", "logit_eta")
   q$family <- "linear"
-  q$normalizer <- "langevin"
-  
+  q$normaliser <- "langevin"
+
   results[[dim %/% 10]] <- q
 }
 

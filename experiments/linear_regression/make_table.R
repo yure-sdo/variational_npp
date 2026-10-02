@@ -52,20 +52,21 @@ predictive_from_mcmc <- function(result, dimension, method) {
 
   beta_names <- c("(Intercept)", paste0("x_", 0:(dimension - 1)))
   samples <- mcmc_matrix(result$samples[[row]], c(beta_names, "log_sigma"))
-  
+
   values <- rowSums(samples[, beta_names, drop = FALSE]) +
     rnorm(nrow(samples), sd = exp(samples[, "log_sigma"]))
-  
+
   n_chains <- length(unique(result$samples[[row]]$.chain))
   n_iterations <- nrow(samples) / n_chains
-  
+
   predictive_draws <- array(
     values,
     dim = c(as.integer(n_iterations), n_chains, 1L)
   )
 
   summarise_predictive(
-    values, method, dimension, mcmc_draws = predictive_draws
+    values, method, dimension,
+    mcmc_draws = predictive_draws
   )
 }
 
@@ -82,7 +83,7 @@ predictive_from_variational <- function(fit, dimension, method) {
   summarise_predictive(values, method, dimension)
 }
 
-set.seed(2026)
+set.seed(0)
 rows <- lapply(dimensions, function(dimension) {
   rbind(
     predictive_from_mcmc(approx, dimension, "Approx. MCMC"),
@@ -126,7 +127,7 @@ caption <- paste0(
   "approximation are independent."
 )
 writeLines(c(
-  "\\begin{table}",
+  "\\begin{table}[H]",
   "",
   "\\centering",
   latex,
