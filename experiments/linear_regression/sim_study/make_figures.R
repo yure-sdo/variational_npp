@@ -4,107 +4,129 @@ library(ggplot2)
 library(purrr)
 library(tidyr)
 source("src/variational_density.R")
-source("src/plot_colors.R")
+source("src/plot_colours.R")
+source("experiments/linear_regression/sim_study/settings.R")
 
 input_dir <- "data/linear_regression/sim_study"
-replicates <- 1:3
-targets <- c("intercept", "x0", "sigmasq", "eta")
-target_labels <- c(intercept = "Intercept", x0 = "x0 (X1)",
-                   sigmasq = "sigma^2", eta = "bold(eta)")
-target_parameters <- c(intercept = "(Intercept)", x0 = "X1",
-                       sigmasq = "log_sigma", eta = "logit_eta")
+figure_dir <- "figures/linear_regression/sim_study"
+# The method order and colours of the other linear regression figures.
+colours <- method_colours[c("VNPP", "Exact VNPP", "Approx. MCMC", "Exact MCMC")]
 
-read_mcmc <- function(path, method) {
-  results <- read_parquet(path)
-  map_dfr(seq_len(nrow(results)), function(index) {
-    results$samples[[index]] %>%
-      filter(parameter %in% c("(Intercept)", "X1", "sigmasq", "eta")) %>%
-      mutate(
-        replicate = results$replicate[index],
-        method = method,
-        target = recode(parameter, `(Intercept)` = "intercept",
-                        X1 = "x0", sigmasq = "sigmasq", eta = "eta")
-      )
-  })
-}
-
-mcmc <- bind_rows(
-  read_mcmc(file.path(input_dir, "results_approx_mcmc.parquet"), "Approx. MCMC"),
-  read_mcmc(file.path(input_dir, "results_exact_mcmc.parquet"), "Exact MCMC")
-) %>% filter(replicate %in% replicates)
-
-fits <- list(
+vnpp_fits <- list(
   "VNPP" = readRDS(file.path(input_dir, "fit_variational.rds")),
   "Exact VNPP" = readRDS(file.path(input_dir, "fit_variational_exact.rds"))
 )
+mcmc_results <- list(
+  "Approx. MCMC" = read_parquet(file.path(input_dir, "results_approx_mcmc.parquet")),
+  "Exact MCMC" = read_parquet(file.path(input_dir, "results_exact_mcmc.parquet"))
+)
+# The first three replicates that every method fitted (see failed_variational*.csv).
+plot_replicates <- head(Reduce(intersect, c(
+  list(replicates),
+  map(vnpp_fits, \(fits) as.integer(names(fits))),
+  map(mcmc_results, \(results) results$replicate)
+)), 3)
+targets <- c("intercept", "x1", "sigma", "eta")
+target_labels <- c(intercept = "beta[0]", x1 = "beta[1]", sigma = "sigma", eta = "eta")
+# The MCMC samples sigma^2; its square root is taken below.
+mcmc_parameters <- c(intercept = "(Intercept)", x1 = "X1", sigma = "sigmasq", eta = "eta")
+vnpp_parameters <- c(intercept = "(Intercept)", x1 = "X1", sigma = "log_sigma", eta = "logit_eta")
+vnpp_transforms <- c(intercept = "identity", x1 = "identity", sigma = "exp", eta = "logistic")
+
+mcmc <- imap(mcmc_results, function(results, method) {
+  results <- filter(results, replicate %in% plot_replicates)
+  map2(results$replicate, results$samples, function(replicate_id, samples) {
+    samples |>
+      filter(parameter %in% mcmc_parameters) |>
+      mutate(
+        method = method,
+        replicate = replicate_id,
+        target = names(mcmc_parameters)[match(parameter, mcmc_parameters)],
+        value = replace(value, target == "sigma", sqrt(value[target == "sigma"]))
+      )
+  }) |>
+    list_rbind()
+}) |>
+  list_rbind()
+
+# VNPP marginal quantiles on the plotted scale, used to set the panel range.
+vnpp_range <- function(fit, target_id) {
+  marginal <- vnpp_marginal(fit, vnpp_parameters[[target_id]])
+  latent <- marginal["mean"] + c(-4, 4) * marginal["sd"]
+  switch(vnpp_transforms[[target_id]],
+    exp = exp(latent),
+    logistic = plogis(latent),
+    latent
+  )
+}
 
 curves <- list()
-for (replicate_id in replicates) {
-  for (target in targets) {
-    mcmc_panel <- mcmc %>% filter(replicate == replicate_id, target == !!target)
-    values <- mcmc_panel$value
-    var_limits <- map_dbl(fits, function(result) {
-      fit <- result[[as.character(replicate_id)]]
-      marginal <- vnpp_marginal(fit, target_parameters[[target]])
-      transformed <- switch(
-        target,
-        sigmasq = exp(2 * (marginal["mean"] + c(-4, 4) * marginal["sd"])),
-        eta = plogis(marginal["mean"] + c(-4, 4) * marginal["sd"]),
-        marginal["mean"] + c(-4, 4) * marginal["sd"]
+for (replicate_id in plot_replicates) {
+  replicate_fits <- map(vnpp_fits, \(fits) fits[[as.character(replicate_id)]])
+  for (target_id in targets) {
+    panel_samples <- filter(mcmc, replicate == replicate_id, target == target_id)
+    limits <- if (target_id == "eta") {
+      c(0, 1)
+    } else {
+      range(
+        panel_samples$value, map(replicate_fits, \(fit) vnpp_range(fit, target_id)) |> unlist(),
+        finite = TRUE
       )
-      range(transformed)
-    })
-    limits <- range(values, var_limits, finite = TRUE)
-    if (target == "eta") limits <- c(0, 1)
+    }
     grid <- seq(limits[1], limits[2], length.out = 2048)
 
-    for (method in unique(mcmc_panel$method)) {
-      estimate <- density(values[mcmc_panel$method == method], from = limits[1],
-                          to = limits[2], n = length(grid))
-      curves[[length(curves) + 1L]] <- tibble(
-        replicate = paste("Replicate", replicate_id), target = target,
-        method = method, value = estimate$x, density = estimate$y
-      )
-    }
-    for (method in names(fits)) {
-      fit <- fits[[method]][[as.character(replicate_id)]]
-      transform <- switch(target, sigmasq = "variance", eta = "logistic", "identity")
-      curves[[length(curves) + 1L]] <- tibble(
-        replicate = paste("Replicate", replicate_id), target = target,
+    vnpp_curves <- imap(replicate_fits, function(fit, method) {
+      tibble(
         method = method, value = grid,
-        density = vnpp_density(grid, fit, target_parameters[[target]], transform)
+        density = vnpp_density(
+          grid, fit, vnpp_parameters[[target_id]], vnpp_transforms[[target_id]]
+        )
       )
-    }
+    })
+    mcmc_curves <- map(names(mcmc_results), function(method) {
+      values <- panel_samples$value[panel_samples$method == method]
+      # Twice the default bandwidth, to smooth the MCMC sampling noise.
+      estimate <- density(
+        values,
+        adjust = 2, from = limits[1], to = limits[2], n = length(grid)
+      )
+      tibble(method = method, value = estimate$x, density = estimate$y)
+    })
+    curves[[length(curves) + 1L]] <- c(vnpp_curves, mcmc_curves) |>
+      list_rbind() |>
+      mutate(replicate = replicate_id, target = target_id)
   }
 }
 
-curves <- bind_rows(curves) %>%
+# Parsed labels ignore strip.text face, so the replicate is set in bold here.
+replicate_labels <- setNames(paste0('bold("Replicate ', plot_replicates, '")'), plot_replicates)
+curves <- bind_rows(curves) |>
   mutate(
-    target = factor(target, levels = targets),
-    replicate = factor(replicate, levels = paste("Replicate", replicates)),
-    method = factor(method, levels = c("VNPP", "Exact VNPP",
-                                       "Approx. MCMC", "Exact MCMC"))
+    target = factor(target, targets, target_labels[targets]),
+    replicate = factor(replicate_labels[as.character(replicate)], replicate_labels),
+    method = factor(method, names(colours))
   )
 
-plot <- ggplot(curves, aes(value, density, colour = method, linetype = method)) +
-  geom_line(linewidth = 0.7) +
-  facet_grid(target ~ replicate, scales = "free",
-             labeller = labeller(target = label_parsed)) +
-  scale_colour_manual(values = method_colors[c("VNPP", "Exact VNPP",
-                                                "Approx. MCMC", "Exact MCMC")]) +
-  scale_linetype_manual(values = c("VNPP" = "solid",
-                                   "Exact VNPP" = "solid",
-                                   "Approx. MCMC" = "dashed",
-                                   "Exact MCMC" = "dotted")) +
-  labs(title = "VNPP marginals versus MCMC",
-       subtitle = "First three simulation replicates",
-       x = NULL, y = "Density", colour = NULL, linetype = NULL) +
-  theme_minimal(base_size = 11) +
-  theme(legend.position = "bottom", strip.text = element_text(face = "bold"))
+plot <- ggplot(curves, aes(value, density, colour = method)) +
+  geom_line(linewidth = 1) +
+  # One row per replicate; every panel gets its own axes.
+  facet_wrap(vars(replicate, target),
+    ncol = length(targets), scales = "free",
+    labeller = label_parsed
+  ) +
+  scale_colour_manual(values = colours, drop = FALSE) +
+  labs(x = NULL, y = "Density", colour = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom", panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold")
+  )
 
-dir.create("figures/linear_regression/sim_study", recursive = TRUE, showWarnings = FALSE)
+dir.create(figure_dir, recursive = TRUE, showWarnings = FALSE)
 for (extension in c("png", "pdf")) {
-  ggsave(file.path("figures/linear_regression/sim_study",
-                   paste0("linear_regression_sim_marginals.", extension)),
-         plot, width = 11, height = 9, units = "in", dpi = 300)
+  ggsave(
+    file.path(figure_dir, paste0("linear_regression_sim_marginals.", extension)),
+    plot,
+    width = 10, height = 6.5, units = "in", dpi = 300
+  )
 }

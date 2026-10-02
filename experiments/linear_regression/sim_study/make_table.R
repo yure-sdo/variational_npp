@@ -2,107 +2,153 @@ library(arrow)
 library(dplyr)
 library(tidyr)
 library(purrr)
-library(readr)
 library(knitr)
+library(kableExtra)
 library(scoringutils)
 source("src/variational_density.R")
+source("experiments/linear_regression/sim_study/settings.R")
 
 input_dir <- "data/linear_regression/sim_study"
 quantile_level <- c(0.025, 0.25, 0.5, 0.75, 0.975)
-targets <- c("intercept", "x0", "sigmasq", "eta")
-mcmc_columns <- c(intercept = "(Intercept)", x0 = "X1",
-                  sigmasq = "sigmasq", eta = "eta")
-true_beta <- read_csv(file.path(input_dir, "true_beta.csv"), show_col_types = FALSE)$beta
-true_values <- c(intercept = true_beta[1], x0 = true_beta[2],
-                 sigmasq = 1, eta = NA_real_)
+targets <- c("intercept", "x1", "sigma")
+# The MCMC samples sigma^2; its square root is taken below.
+mcmc_parameters <- c(intercept = "(Intercept)", x1 = "X1", sigma = "sigmasq")
+vnpp_parameters <- c(intercept = "(Intercept)", x1 = "X1", sigma = "log_sigma")
 
-read_mcmc <- function(path, method) {
-  result <- read_parquet(path)
-  map_dfr(seq_len(nrow(result)), function(index) {
-    result$samples[[index]] %>%
-      filter(parameter %in% unname(mcmc_columns)) %>%
-      mutate(
-        replicate = result$replicate[index], method = method,
-        target = recode(parameter, !!!setNames(names(mcmc_columns), mcmc_columns))
-      )
-  })
-}
-
-mcmc <- bind_rows(
-  read_mcmc(file.path(input_dir, "results_approx_mcmc.parquet"), "Approx. MCMC"),
-  read_mcmc(file.path(input_dir, "results_exact_mcmc.parquet"), "Exact MCMC")
+mcmc_files <- c(
+  "Exact MCMC" = "results_exact_mcmc.parquet",
+  "Approx. MCMC" = "results_approx_mcmc.parquet"
 )
+vnpp_files <- c("Exact VNPP" = "fit_variational_exact.rds", "VNPP" = "fit_variational.rds")
+method_levels <- c("Approx. MCMC", "Exact MCMC", "VNPP", "Exact VNPP")
 
-mcmc_quantiles <- mcmc %>%
-  group_by(method, replicate, target) %>%
-  summarise(prediction = list(quantile(value, quantile_level, names = FALSE)),
-            .groups = "drop") %>%
-  mutate(quantile_level = list(quantile_level)) %>%
-  unnest(c(prediction, quantile_level))
+mcmc_results <- map(mcmc_files, \(file) read_parquet(file.path(input_dir, file)))
+vnpp_fits <- map(vnpp_files, \(file) readRDS(file.path(input_dir, file)))
+# Replicates that every method fitted.
+replicates <- Reduce(intersect, c(
+  map(mcmc_results, \(results) results$replicate),
+  map(vnpp_fits, \(fits) as.integer(names(fits)))
+))
+message("Scoring ", length(replicates), " replicates")
 
-read_variational <- function(path, method) {
-  fits <- readRDS(path)
-  map_dfr(names(fits), function(replicate_id) {
-    fit <- fits[[replicate_id]]
-    map_dfr(targets, function(target) {
-      parameter <- switch(target, intercept = "(Intercept)", x0 = "X1",
-                          sigmasq = "log_sigma", eta = "logit_eta")
-      marginal <- vnpp_marginal(fit, parameter)
-      values <- qnorm(quantile_level, marginal["mean"], marginal["sd"])
-      values <- switch(target, sigmasq = exp(2 * values), eta = plogis(values), values)
-      tibble(replicate = as.integer(replicate_id), method = method,
-             target = target, quantile_level = quantile_level,
-             prediction = values)
-    })
-  })
+mcmc_quantiles <- function(results, method) {
+  results <- filter(results, replicate %in% replicates)
+  map2(results$replicate, results$samples, function(replicate_id, samples) {
+    samples |>
+      filter(parameter %in% mcmc_parameters) |>
+      mutate(
+        target = names(mcmc_parameters)[match(parameter, mcmc_parameters)],
+        value = replace(value, target == "sigma", sqrt(value[target == "sigma"]))
+      ) |>
+      group_by(target) |>
+      reframe(
+        quantile_level = quantile_level,
+        prediction = quantile(value, quantile_level, names = FALSE)
+      ) |>
+      mutate(replicate = replicate_id, method = method)
+  }) |>
+    list_rbind()
 }
 
-quantiles <- bind_rows(
-  mcmc_quantiles,
-  read_variational(file.path(input_dir, "fit_variational.rds"), "Approx. VNPP"),
-  read_variational(file.path(input_dir, "fit_variational_exact.rds"), "Exact VNPP")
-) %>%
-  mutate(true_value = unname(true_values[target]))
+# VNPP marginals are Gaussian on the latent scale; quantiles transform directly.
+vnpp_quantiles <- function(fits, method) {
+  map(as.character(replicates), function(replicate_id) {
+    map(targets, function(target) {
+      marginal <- vnpp_marginal(fits[[replicate_id]], vnpp_parameters[[target]])
+      values <- qnorm(quantile_level, marginal["mean"], marginal["sd"])
+      if (target == "sigma") {
+        values <- exp(values)
+      }
+      tibble(
+        target = target, quantile_level = quantile_level, prediction = values,
+        replicate = as.integer(replicate_id), method = method
+      )
+    }) |>
+      list_rbind()
+  }) |>
+    list_rbind()
+}
 
-scored <- quantiles %>% filter(!is.na(true_value))
-wis <- scored %>%
+# True values on each replicate's standardised scale (see settings.R).
+truth <- map(replicates, function(replicate_id) {
+  values <- true_values(replicate_id)
+  tibble(replicate = replicate_id, target = names(values), true_value = unname(values))
+}) |>
+  list_rbind()
+
+quantiles <- c(imap(mcmc_results, mcmc_quantiles), imap(vnpp_fits, vnpp_quantiles)) |>
+  list_rbind() |>
+  left_join(truth, by = c("replicate", "target"))
+
+wis <- quantiles |>
   as_forecast_quantile(
     forecast_unit = c("method", "target", "replicate"),
     observed = "true_value", predicted = "prediction",
     quantile_level = "quantile_level"
-  ) %>%
-  score() %>%
-  summarise_scores(by = c("method", "target", "replicate")) %>%
+  ) |>
+  score() |>
+  summarise_scores(by = c("method", "target", "replicate")) |>
   select(method, target, replicate, wis)
 
-summary <- quantiles %>%
-  group_by(method, target, replicate) %>%
+summary <- quantiles |>
+  group_by(method, target, replicate) |>
   summarise(
-    mean = prediction[quantile_level == 0.5],
+    median = prediction[quantile_level == 0.5],
     q025 = prediction[quantile_level == 0.025],
     q975 = prediction[quantile_level == 0.975],
     true_value = first(true_value),
     .groups = "drop"
-  ) %>%
+  ) |>
   mutate(
-    bias = if_else(is.na(true_value), NA_real_, mean - true_value),
-    coverage_95 = if_else(is.na(true_value), NA, true_value >= q025 & true_value <= q975)
-  ) %>%
+    bias = median - true_value,
+    coverage_95 = true_value >= q025 & true_value <= q975
+  ) |>
   left_join(wis, by = c("method", "target", "replicate"))
 
-table <- summary %>%
-  group_by(method, target) %>%
-  summarise(
-    mean_bias = mean(bias, na.rm = TRUE),
-    mse = mean(bias^2, na.rm = TRUE),
-    mean_wis = mean(wis, na.rm = TRUE),
-    coverage_95 = mean(coverage_95, na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  arrange(target, method)
+parameter_labels <- c(intercept = "$\\beta_0$", x1 = "$\\beta_1$", sigma = "$\\sigma$")
 
-dir.create("tables/linear_regression/sim_study", recursive = TRUE, showWarnings = FALSE)
-writeLines(
-  kable(table, format = "latex", booktabs = TRUE, digits = 3, row.names = FALSE),
+table <- summary |>
+  group_by(method, target) |>
+  summarise(
+    mean_bias = mean(bias),
+    mse = mean(bias^2),
+    mean_wis = mean(wis),
+    coverage_95 = mean(coverage_95),
+    .groups = "drop"
+  ) |>
+  mutate(
+    parameter = factor(unname(parameter_labels[target]), parameter_labels),
+    method = factor(method, method_levels)
+  ) |>
+  arrange(parameter, method) |>
+  select(parameter, method, mean_bias, mse, mean_wis, coverage_95) |>
+  mutate(across(where(is.numeric), \(x) sprintf("%.3f", x)))
+
+output_file <-
   "tables/linear_regression/sim_study/linear_regression_simulation_summary.tex"
+dir.create(dirname(output_file), recursive = TRUE, showWarnings = FALSE)
+latex <- kable(
+  table,
+  format = "latex",
+  booktabs = TRUE,
+  escape = FALSE,
+  row.names = FALSE,
+  col.names = c("Parameter", "Method", "Bias", "MSE", "WIS", "Coverage (95\\%)"),
+  align = "llrrrc"
+) |>
+  collapse_rows(columns = 1, valign = "top", latex_hline = "major")
+
+caption <- paste0(
+  "\\textbf{Linear regression simulation study.} Bias and mean squared error ",
+  "(MSE) of the posterior median, weighted interval score (WIS) and empirical ",
+  "coverage of the central 95\\% credible interval, average over ",
+  length(replicates), " replicates."
 )
+writeLines(c(
+  "\\begin{table}[H]",
+  "\\centering",
+  latex,
+  paste0("\\caption{", caption, "}"),
+  "\\label{tab:lin_reg_sim}",
+  "\\end{table}"
+), output_file)

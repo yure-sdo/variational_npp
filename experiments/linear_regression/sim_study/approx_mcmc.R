@@ -1,72 +1,72 @@
 library(arrow)
 library(cmdstanr)
-library(hdbayes)
 library(tidyverse)
 library(furrr)
 library(future)
 source("src/lm_npp_lognc.R")
 source("src/lm_npp_approx.R")
+source("src/workers.R")
+source("experiments/linear_regression/sim_study/settings.R")
 
-data <- read_parquet("data/linear_regression/sim_study/sim_data.parquet")
-replicates <- sort(unique(data$replicate))
-x_vars <- paste0("X", 1:49)
-formula <- as.formula(paste("y ~", paste(x_vars, collapse = " + ")))
+set.seed(0)
+
+plan(multisession, workers = n_workers(per_job = 4))
+
+formula <- as.formula(paste("y ~", paste(feature_cols, collapse = " + ")))
 a0_grid <- seq(0, 1, length.out = 20)
-
+# beta | sigma^2 ~ N(0, sigma^2 diag(beta_sd^2)), so beta_sd = sqrt(diag(V0)).
+beta_sd <- sqrt(diag(V0))
 mod_prior <- cmdstan_model("src/lm_npp_prior.stan")
 mod_posterior <- cmdstan_model("src/lm_npp_approx.stan")
-outer_workers <- max(1, floor((availableCores() - 1) / 4))
-plan(multisession, workers = outer_workers)
 
 fit_one <- function(replicate_id) {
-  historical <- data %>%
-    filter(replicate == replicate_id, data_id %in% c("hist1", "hist2")) %>%
-    select(y, all_of(x_vars))
-  current <- data %>%
-    filter(replicate == replicate_id, data_id == "current") %>%
-    select(y, all_of(x_vars))
+  data <- replicate_data(replicate_id)
+  start <- proc.time()[["elapsed"]]
 
-  logncfun <- function(a0, ...) {
-    lm.npp.lognc(mod = mod_prior, formula = formula,
-                 histdata = historical, a0 = a0, ...)
-  }
+  lognc <- map(a0_grid, function(a0) {
+    lm_npp_lognc(
+      mod = mod_prior, formula = formula, histdata = data$historical, a0 = a0,
+      beta_sd = beta_sd,
+      sigmasq_shape = sigmasq_shape, sigmasq_scale = sigmasq_scale,
+      iter_warmup = 2000, iter_sampling = 2000, chains = 4,
+      parallel_chains = 4, refresh = 0,
+      show_messages = FALSE, show_exceptions = FALSE
+    )
+  }) |>
+    bind_rows()
 
-  started <- proc.time()[["elapsed"]]
-  normalizers <- map_dfr(a0_grid, logncfun,
-    iter_warmup = 2000, iter_sampling = 2000, chains = 4,
-    parallel_chains = 4, refresh = 0, show_messages = FALSE,
-    show_exceptions = FALSE
-  )
-  fit <- lm.npp.approx(
+  fit <- lm_npp_approx(
     mod = mod_posterior, formula = formula,
-    data.list = list(current, historical),
-    a0.lognc = normalizers$a0,
-    lognc = matrix(normalizers$lognc, ncol = 1),
-    iter_warmup = 10000, iter_sampling = 10000, chains = 4,
-    parallel_chains = 4, refresh = 0, show_messages = FALSE,
-    show_exceptions = FALSE
+    data_list = list(data$current, data$historical),
+    a0_lognc = lognc$a0, lognc = matrix(lognc$lognc, ncol = 1),
+    beta_sd = beta_sd,
+    sigmasq_shape = sigmasq_shape, sigmasq_scale = sigmasq_scale,
+    a0_shape1 = prior_eta[1], a0_shape2 = prior_eta[2],
+    iter_warmup = 2000, iter_sampling = 2500, chains = 4,
+    parallel_chains = 4, refresh = 0,
+    show_messages = FALSE, show_exceptions = FALSE
   )
 
-  samples <- as_tibble(fit) %>%
-    select(.chain, .iteration, .draw, `(Intercept)`, all_of(x_vars), sigmasq, a0) %>%
-    rename(eta = a0) %>%
-    mutate(log_sigma = 0.5 * log(sigmasq)) %>%
+  samples <- as_tibble(fit) |>
+    select(.chain, .iteration, .draw, `(Intercept)`, X1, sigmasq, eta = a0) |>
     pivot_longer(
-      cols = c(`(Intercept)`, all_of(x_vars), log_sigma, sigmasq, eta),
-      names_to = "parameter", values_to = "value"
+      cols = -c(.chain, .iteration, .draw),
+      names_to = "parameter",
+      values_to = "value"
     )
 
-  list(
+  tibble(
     replicate = replicate_id,
-    time_seconds = proc.time()[["elapsed"]] - started,
-    samples = samples
+    time_seconds = proc.time()[["elapsed"]] - start,
+    lognc_min_ess_bulk = min(lognc$min_ess_bulk),
+    lognc_max_rhat = max(lognc$max_Rhat),
+    samples = list(samples)
   )
 }
 
-results <- future_map(replicates, fit_one, .options = furrr_options(seed = TRUE))
-results <- tibble(
-  replicate = map_int(results, "replicate"),
-  time_seconds = map_dbl(results, "time_seconds"),
-  samples = map(results, "samples")
-)
-write_parquet(results, "data/linear_regression/sim_study/results_approx_mcmc.parquet")
+results <- future_map(replicates, fit_one, .options = furrr_options(seed = TRUE)) |>
+  list_rbind()
+
+output_dir <- "data/linear_regression/sim_study"
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+write_parquet(results, file.path(output_dir, "results_approx_mcmc.parquet"))
