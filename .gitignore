@@ -12,7 +12,7 @@ src/.rcpp_cache/
 logs/
 tables/
 figures/
-.rds
+*.rds
 *.parquet
 *.feather
 *.png
