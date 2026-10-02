@@ -1,53 +1,34 @@
-#-------------------------------------------------------------------------------
-# Generate posterior model probabilities and ATE estimates
-#-------------------------------------------------------------------------------
-
-# load libraries
+library(future)
 library(hdbayes)
-library(parallel)
-library(matrixStats)
-library(MCMCpack)
-
-# load auxiliary functions
 source("experiments/logistic_regression/var_sel/aux_functions.R")
+source("src/workers.R")
 
-# define data
+set.seed(0)
+
 current_data <- actg036
 hist_data <- actg019
 
-# normalize data
-current_data$age <- (current_data$age - mean(current_data$age)) /
-  (sd(current_data$age))
-current_data$cd4 <- (current_data$cd4 - mean(current_data$cd4)) /
-  (sd(current_data$cd4))
-hist_data$age <- (hist_data$age - mean(hist_data$age)) /
-  (sd(hist_data$age))
-hist_data$cd4 <- (hist_data$cd4 - mean(hist_data$cd4)) /
-  (sd(hist_data$cd4))
+# Standardise age and cd4 with the current-data (ACTG036) moments.
+for (variable in c("age", "cd4")) {
+  centre <- mean(current_data[[variable]])
+  spread <- sd(current_data[[variable]])
+  current_data[[variable]] <- (current_data[[variable]] - centre) / spread
+  hist_data[[variable]] <- (hist_data[[variable]] - centre) / spread
+}
 
-# set parameters
-delta0 <- 1
-lambda0 <- 1
-a0_seq <- seq(0, 1, length.out = 21)
-data <- list(current_data, hist_data)
-family <- binomial(link = "logit")
-c0 <- 10
-d0 <- 10
-iter_warmup <- 1000
-iter_sampling <- 2500
+plan(multisession, workers = n_workers())
 
-# run complete model
-post_samples <- samples_models(data = data,
-                               outcome = "outcome",
-                               family = family,
-                               a0_seq = a0_seq,
-                               c0 = c0,
-                               d0 = d0,
-                               delta0 = delta0,
-                               lambda0 = lambda0,
-                               iter_warmup = iter_warmup,
-                               iter_sampling = iter_sampling,
-                               num_cores = 14)
+post_samples <- samples_models(
+  data = list(current_data, hist_data),
+  outcome = "outcome",
+  family = binomial(link = "logit"),
+  a0_seq = seq(0, 1, length.out = 21),
+  delta0 = 1,
+  lambda0 = 1,
+  iter_warmup = 1000,
+  iter_sampling = 2500
+)
 
-# save results
-save(post_samples, file = "data/logistic_regression/var_sel/samples_mcmc.RData")
+output_file <- "data/logistic_regression/var_sel/samples_mcmc.rds"
+dir.create(dirname(output_file), recursive = TRUE, showWarnings = FALSE)
+saveRDS(post_samples, output_file)

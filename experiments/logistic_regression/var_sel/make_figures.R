@@ -1,86 +1,75 @@
-library(tidyverse)
 library(patchwork)
+library(tidyverse)
 
-source("experiments/logistic_regression/var_sel/model_prob_var.R")
+model_probs <- readRDS("data/logistic_regression/var_sel/model_probs.rds")
+model_levels <- model_probs$map_models$model_id
+method_labels <- c(
+  post_model.x = "Bridge Sampling",
+  post_model.y = "VNPP"
+)
+method_fills <- c("Bridge Sampling" = "#66A8D0", "VNPP" = "#D08E66")
 
-df_bf <- df_mcmc %>%
-  left_join(df_var, by = "model_id") %>%
-  dplyr::select(model_id, post_model.x, post_model.y) %>%
-  pivot_longer(
-    cols = c(post_model.x, post_model.y),
-    names_to = "type",
-    values_to = "post_model"
-  ) %>%
-  group_by(type) %>%
-  mutate(value = post_model / post_model[model_id == "M1"]) %>% 
-  ungroup() %>%
-  mutate(model_id = factor(model_id, levels = map_models$model_id))
-
-df_bf$type <- recode(df_bf$type,
-                     post_model.x = "Bridge Sampling",
-                     post_model.y = "Variational Inference")
-df_bf$type <- factor(df_bf$type, levels = c("Bridge Sampling", "Variational Inference"))
-
-plot_bf <- ggplot(df_bf, aes(x = model_id, y = value, fill = type)) +
-  geom_col(position = "dodge") +
-  labs(x = "", y = "Bayes Factor") +
-  scale_fill_manual(name = NULL,
-                    values = c("Bridge Sampling" = "#66A8D0", "Variational Inference" = "#D08E66")) +
-  theme_bw() +
-  theme(legend.position = "none",
-        legend.justification = c("right", "top"),
-        legend.box.just = "right",
-        legend.margin = margin(6, 6, 6, 6),
-        legend.background = element_rect(fill = "white", color = "black"),
-        panel.background = element_rect(fill = "white", color = NA),
-        plot.background = element_rect(fill = "white", color = NA)
-  ) +
-  theme(text = element_text(size = 16),        # Base text size
-        axis.title = element_text(size = 18),  # Axis titles
-        axis.text = element_text(size = 16),   # Axis tick labels
-        legend.title = element_text(size = 18),
-        legend.text = element_text(size = 16)) +
-  theme(axis.text.x = element_blank()) +
-  scale_y_continuous(labels = scales::label_scientific(digits = 2))
-
-df_post <- df_mcmc %>%
-  left_join(df_var, by = "model_id") %>%
-  dplyr::select(model_id, post_model.x, post_model.y) %>%
+# Posterior model probabilities in long format, one row per model and method.
+df_post <- model_probs$df_mcmc |>
+  left_join(model_probs$df_var, by = "model_id") |>
+  select(model_id, post_model.x, post_model.y) |>
   pivot_longer(
     cols = c(post_model.x, post_model.y),
     names_to = "type",
     values_to = "value"
-  ) %>%
-  mutate(model_id = factor(model_id, levels = map_models$model_id)) 
+  ) |>
+  mutate(
+    model_id = factor(model_id, levels = model_levels),
+    type = factor(method_labels[type], levels = method_labels)
+  )
 
-df_post$type <- recode(df_post$type,
-                       post_model.x = "Bridge Sampling",
-                       post_model.y = "Variational Inference")
-df_post$type <- factor(df_post$type, levels = c("Bridge Sampling", "Variational Inference"))
+# Bayes factors relative to the full model M1.
+df_bf <- df_post |>
+  group_by(type) |>
+  mutate(value = value / value[model_id == "M1"]) |>
+  ungroup()
 
+bar_theme <- function(legend_position) {
+  list(
+    scale_fill_manual(name = NULL, values = method_fills),
+    theme_bw(),
+    theme(
+      legend.position = legend_position,
+      legend.justification = c("right", "top"),
+      legend.box.just = "right",
+      legend.margin = margin(6, 6, 6, 6),
+      legend.background = element_rect(fill = "white", colour = "black"),
+      panel.background = element_rect(fill = "white", colour = NA),
+      plot.background = element_rect(fill = "white", colour = NA),
+      text = element_text(size = 16),
+      axis.title = element_text(size = 18),
+      axis.text = element_text(size = 16),
+      legend.title = element_text(size = 18),
+      legend.text = element_text(size = 16)
+    )
+  )
+}
+
+plot_bf <- ggplot(df_bf, aes(x = model_id, y = value, fill = type)) +
+  geom_col(position = "dodge") +
+  labs(x = "", y = "Bayes Factor") +
+  bar_theme("none") +
+  theme(axis.text.x = element_blank()) +
+  scale_y_continuous(labels = scales::label_scientific(digits = 2))
 
 plot_post <- ggplot(df_post, aes(x = model_id, y = value, fill = type)) +
-  geom_col(position = "dodge") + # side-by-side
+  geom_col(position = "dodge") +
   labs(x = "Model", y = "Posterior Probability", fill = "") +
-  scale_fill_manual(name = NULL,
-                    values = c("Bridge Sampling" = "#66A8D0", "Variational Inference" = "#D08E66")) +
-  theme_bw() +
-  theme(legend.position = c(.95, .95),
-        legend.justification = c("right", "top"),
-        legend.box.just = "right",
-        legend.margin = margin(6, 6, 6, 6),
-        legend.background = element_rect(fill = "white", color = "black"),
-        panel.background = element_rect(fill = "white", color = NA),
-        plot.background = element_rect(fill = "white", color = NA)
-  ) +
-  theme(text = element_text(size = 16),        # Base text size
-        axis.title = element_text(size = 18),  # Axis titles
-        axis.text = element_text(size = 16),   # Axis tick labels
-        legend.title = element_text(size = 18),
-        legend.text = element_text(size = 16))
+  bar_theme(c(0.95, 0.95))
 
-# 5. Combine and Save Plot
 plot <- plot_bf / plot_post
-plot
 
-ggsave("figures/logistic_regression_var_sel_model_prob.png", plot, width = 10, height = 8)
+output_dir <- "figures/logistic_regression/var_sel"
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+for (extension in c("png", "pdf")) {
+  ggsave(
+    file.path(output_dir, paste0("logistic_regression_var_sel_model_prob.", extension)),
+    plot,
+    width = 10, height = 8, dpi = 300
+  )
+}
