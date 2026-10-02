@@ -14,6 +14,25 @@ check_dependencies() {
     done
 }
 
+check_stan_dependencies() {
+    # hdbayes installs without its Stan models if CmdStan was missing at
+    # install time, so check both before starting any long run.
+    echo "Checking CmdStan and hdbayes..."
+    if ! Rscript -e '
+        if (!requireNamespace("cmdstanr", quietly = TRUE)) {
+          stop("cmdstanr is not installed")
+        }
+        cmdstanr::cmdstan_version()
+        models <- list.files(system.file("bin", "stan", package = "hdbayes"))
+        if (length(models) == 0L) {
+          stop("hdbayes is not installed or was built without its Stan models")
+        }
+    ' >/dev/null; then
+        echo "Error: Stan dependencies are not ready; follow Setup in README.md." >&2
+        exit 1
+    fi
+}
+
 ensure_vnpp_compiled() {
     echo "Checking VNPP Rcpp compilation cache..."
     Rscript src/compile_vnpp.R
@@ -139,6 +158,7 @@ for arg in "$@"; do
     fi
 done
 
+check_stan_dependencies
 ensure_vnpp_compiled
 record_session_info
 
