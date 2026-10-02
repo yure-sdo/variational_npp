@@ -103,6 +103,6 @@ model {
   // Weighted historical likelihood
   target += a0 * normal_lpdf(y0 | mu0, sqrt(sigmasq));
   
-  // Normalizing constant correction
+  // Normalising constant correction
   target += -pp_lognc(a0, a0_lognc, lognc);
 }

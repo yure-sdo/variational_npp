@@ -1,10 +1,10 @@
 validate_variational_fit <- function(fit) {
   dimension <- length(fit$loc)
   if (dimension < 1L || length(fit$param_names) != dimension ||
-      anyDuplicated(fit$param_names) || !is.matrix(fit$covariance_matrix) ||
-      !identical(dim(fit$covariance_matrix), c(dimension, dimension)) ||
-      any(!is.finite(fit$loc)) || any(!is.finite(fit$covariance_matrix)) ||
-      !isSymmetric(fit$covariance_matrix)) {
+    anyDuplicated(fit$param_names) || !is.matrix(fit$covariance_matrix) ||
+    !identical(dim(fit$covariance_matrix), c(dimension, dimension)) ||
+    any(!is.finite(fit$loc)) || any(!is.finite(fit$covariance_matrix)) ||
+    !isSymmetric(fit$covariance_matrix)) {
     stop("Invalid variational fit")
   }
   chol(fit$covariance_matrix)
@@ -21,7 +21,9 @@ vnpp_marginal <- function(fit, parameter) {
 vnpp_density <- function(x, fit, parameter,
                          transform = if (parameter == "eta") "logistic" else "identity") {
   marginal <- vnpp_marginal(fit, parameter)
-  if (transform == "identity") return(dnorm(x, marginal["mean"], marginal["sd"]))
+  if (transform == "identity") {
+    return(dnorm(x, marginal["mean"], marginal["sd"]))
+  }
   result <- numeric(length(x))
   if (transform == "logistic") {
     inside <- x > 0 & x < 1
@@ -32,7 +34,9 @@ vnpp_density <- function(x, fit, parameter,
     multiplier <- if (transform == "variance") 2 else 1
     latent <- log(x[inside]) / multiplier
     log_jacobian <- -log(multiplier) - log(x[inside])
-  } else stop("Unknown density transformation")
+  } else {
+    stop("Unknown density transformation")
+  }
   result[inside] <- exp(dnorm(latent, marginal["mean"], marginal["sd"], log = TRUE) + log_jacobian)
   result
 }
@@ -44,7 +48,7 @@ vnpp_bivariate_density <- function(grid, fit, parameters) {
   }
   covariance <- fit$covariance_matrix[indices, indices, drop = FALSE]
   cholesky <- chol(covariance)
-  centered <- sweep(as.matrix(grid), 2L, fit$loc[indices], "-")
-  standardized <- backsolve(cholesky, t(centered), transpose = TRUE)
-  exp(-log(2 * pi) - sum(log(diag(cholesky))) - colSums(standardized^2) / 2)
+  centred <- sweep(as.matrix(grid), 2L, fit$loc[indices], "-")
+  standardised <- backsolve(cholesky, t(centred), transpose = TRUE)
+  exp(-log(2 * pi) - sum(log(diag(cholesky))) - colSums(standardised^2) / 2)
 }

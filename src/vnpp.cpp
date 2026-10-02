@@ -135,7 +135,7 @@ public:
   vec prior_mean, particle, raw_params;
   mat prior_precision;
   double prior_shape, prior_rate, eta_shape1, eta_shape2, prior_log_determinant;
-  bool use_exact_normalizer;
+  bool use_exact_normaliser;
   unsigned n_coefficients, dim_theta, n_params;
 
   // Packed parameters, in order:
@@ -148,7 +148,7 @@ public:
        double eta_a, double eta_b, bool exact = false)
     : current(current_data), historical(historical_data), prior_mean(mu0),
       prior_shape(a), prior_rate(b), eta_shape1(eta_a), eta_shape2(eta_b),
-      use_exact_normalizer(exact) {
+      use_exact_normaliser(exact) {
     n_coefficients = mu0.n_elem;
     if (current.family != historical.family || current.xty.n_elem != n_coefficients ||
         historical.xty.n_elem != n_coefficients || V0.n_rows != n_coefficients ||
@@ -156,8 +156,8 @@ public:
         !V0.is_symmetric() || !(a > 0) || !(b > 0) || !(eta_a > 0) || !(eta_b > 0)) {
       Rcpp::stop("Invalid data or prior dimensions/parameters");
     }
-    if (use_exact_normalizer && current.family != "linear") {
-      Rcpp::stop("Exact normalizer requires linear regression");
+    if (use_exact_normaliser && current.family != "linear") {
+      Rcpp::stop("Exact normaliser requires linear regression");
     }
 
     dim_theta = n_coefficients + (current.family == "linear" ? 1 : 0);
@@ -170,12 +170,12 @@ public:
     raw_params.zeros(n_params);
     particle.zeros(dim_theta);
 
-    if (use_exact_normalizer) {
-      prepare_exact_normalizer(V0);
+    if (use_exact_normaliser) {
+      prepare_exact_normaliser(V0);
     }
   }
 
-  void initialize_linear_mle() {
+  void initialise_linear_mle() {
     vec beta;
     if (!arma::solve(beta, historical.xtx, historical.xty, arma::solve_opts::no_approx)) {
       Rcpp::stop("Historical design is rank deficient");
@@ -191,8 +191,8 @@ public:
   }
 
   double log_c0(double eta, double& derivative) const {
-    if (!use_exact_normalizer || !std::isfinite(eta) || eta < 0 || eta > 1) {
-      Rcpp::stop("Exact linear normalizer requires eta in [0,1]");
+    if (!use_exact_normaliser || !std::isfinite(eta) || eta < 0 || eta > 1) {
+      Rcpp::stop("Exact linear normaliser requires eta in [0,1]");
     }
     vec posterior_precision = 1.0 + eta * gram_eigenvalues;
     vec posterior_mean = eta * rotated_hist_score / posterior_precision;
@@ -203,7 +203,7 @@ public:
     double posterior_rate = prior_rate
       + 0.5 * (eta * residual_sum_squares + arma::dot(posterior_mean, posterior_mean));
     if (!(posterior_rate > 0) || !std::isfinite(posterior_rate)) {
-      Rcpp::stop("Invalid normalizer scale");
+      Rcpp::stop("Invalid normaliser scale");
     }
 
     // Envelope theorem: d b_eta / d eta = residual sum of squares / 2.
@@ -222,10 +222,7 @@ public:
     if (current.family == "linear") {
       return normal_inverse_gamma_log_prior(theta, gradient);
     }
-    vec centered_theta = theta - prior_mean;
-    gradient = -prior_precision * centered_theta;
-    return -0.5 * (dim_theta * LOG_2PI + prior_log_determinant
-      - arma::dot(centered_theta, gradient));
+    return coefficient_log_prior(theta, gradient);
   }
 
   mat theta_cholesky(const vec& params) const {
@@ -262,10 +259,10 @@ public:
     return log_likelihood;
   }
 
-  // One reparameterized sample. The chain estimate is held fixed.
+  // One reparameterised sample. The chain estimate is held fixed.
   // Exact mode instead evaluates log(c0) and its derivative.
   double sample_elbo_gradient(const vec& params, const mat& cholesky,
-                             const vec& noise, double normalizer_derivative,
+                             const vec& noise, double normaliser_derivative,
                              vec& gradient) const {
     vec theta = params.head(dim_theta) + cholesky * noise.head(dim_theta);
     double alpha_sd = std::exp(params[alpha_log_sd_index]);
@@ -280,12 +277,12 @@ public:
 
     // In Langevin mode this is a surrogate with the right pathwise gradient,
     // not an estimate of the ELBO value. Exact mode uses the actual log(c0).
-    double normalizer_term = eta * normalizer_derivative;
-    if (use_exact_normalizer) {
-      normalizer_term = log_c0(eta, normalizer_derivative);
+    double normaliser_term = eta * normaliser_derivative;
+    if (use_exact_normaliser) {
+      normaliser_term = log_c0(eta, normaliser_derivative);
     }
     double alpha_gradient = eta * (1.0 - eta)
-      * (historical_log_likelihood - normalizer_derivative)
+      * (historical_log_likelihood - normaliser_derivative)
       + eta_shape1 * (1.0 - eta) - eta_shape2 * eta;
 
     gradient.zeros(n_params);
@@ -305,7 +302,7 @@ public:
 
     double entropy = 0.5 * (dim_theta + 1) * (1.0 + LOG_2PI)
       + arma::sum(arma::log(cholesky.diag())) + params[alpha_log_sd_index];
-    return current_log_likelihood + eta * historical_log_likelihood - normalizer_term
+    return current_log_likelihood + eta * historical_log_likelihood - normaliser_term
       + prior_log_density - eta_shape1 * softplus(-alpha) - eta_shape2 * softplus(alpha)
       - R::lbeta(eta_shape1, eta_shape2) + entropy;
   }
@@ -318,9 +315,9 @@ public:
       vec noise = standard_normal_noise(dim_theta + 1);
       double eta = sigmoid(raw_params[alpha_mean_index]
         + std::exp(raw_params[alpha_log_sd_index]) * noise[dim_theta]);
-      double normalizer_derivative = use_exact_normalizer
+      double normaliser_derivative = use_exact_normaliser
         ? 0.0 : advance_chain(eta, chain_step_size);
-      sample_elbo_gradient(raw_params, cholesky, noise, normalizer_derivative, sample_gradient);
+      sample_elbo_gradient(raw_params, cholesky, noise, normaliser_derivative, sample_gradient);
       gradient_sum += sample_gradient;
     }
     gradient_sum /= batch_size;
@@ -351,12 +348,12 @@ private:
   vec gram_eigenvalues, rotated_hist_score;
   double hist_residual_at_prior_mean = 0.0;
 
-  void prepare_exact_normalizer(const mat& prior_covariance) {
+  void prepare_exact_normaliser(const mat& prior_covariance) {
     mat prior_cholesky = arma::chol(prior_covariance, "lower");
     mat eigenvectors;
     mat gram = prior_cholesky.t() * historical.xtx * prior_cholesky;
     if (!arma::eig_sym(gram_eigenvalues, eigenvectors, arma::symmatu(gram))) {
-      Rcpp::stop("Normalizer eigendecomposition failed");
+      Rcpp::stop("Normaliser eigendecomposition failed");
     }
     // X'X is positive semidefinite; discard negative roundoff at zero.
     gram_eigenvalues = arma::clamp(gram_eigenvalues, 0.0, arma::datum::inf);
@@ -366,13 +363,21 @@ private:
       + arma::as_scalar(prior_mean.t() * historical.xtx * prior_mean);
   }
 
+  // N(prior_mean, V0) density of the regression coefficients.
+  double coefficient_log_prior(const vec& beta, vec& gradient) const {
+    vec centred_beta = beta - prior_mean;
+    gradient = -prior_precision * centred_beta;
+    return -0.5 * (n_coefficients * LOG_2PI + prior_log_determinant
+      - arma::dot(centred_beta, gradient));
+  }
+
   // Density on (beta, log_sigma), including the variance Jacobian
   double normal_inverse_gamma_log_prior(const vec& theta, vec& gradient) const {
     double raw_variance = std::exp(2.0 * theta[n_coefficients]);
     double variance = std::max(raw_variance, MIN_VARIANCE);
-    vec centered_beta = theta.head(n_coefficients) - prior_mean;
-    vec prior_score = prior_precision * centered_beta;
-    double mahalanobis = arma::dot(centered_beta, prior_score);
+    vec centred_beta = theta.head(n_coefficients) - prior_mean;
+    vec prior_score = prior_precision * centred_beta;
+    double mahalanobis = arma::dot(centred_beta, prior_score);
 
     gradient.set_size(dim_theta);
     gradient.head(n_coefficients) = -prior_score / variance;
@@ -461,7 +466,7 @@ Rcpp::List fit_model(VNPP& model, int num_iter, int num_warmup,
   if (warmup_method != "adam" && warmup_method != "sgd") {
     Rcpp::stop("warmup_method must be 'adam' or 'sgd'");
   }
-  if (!model.use_exact_normalizer) {
+  if (!model.use_exact_normaliser) {
     model.advance_chain(0.5, gamma[0], num_warmup_chain);
   }
   if (warmup_method == "adam") {
@@ -486,7 +491,7 @@ Rcpp::List vnpp_lr_fit_cpp(Rcpp::List current, Rcpp::List historical,
     int num_iter, int num_warmup, int num_warmup_chain,
     vec delta, vec gamma, vec batch, bool exact = false, std::string warmup_method = "adam") {
   VNPP model(current, historical, mu0, V0, a, b, eta_a, eta_b, exact);
-  model.initialize_linear_mle();
+  model.initialise_linear_mle();
   return fit_model(model, num_iter, num_warmup, num_warmup_chain, delta, gamma, batch, warmup_method);
 }
 
@@ -549,7 +554,7 @@ Rcpp::List vnpp_glm_fit_cpp(Rcpp::List current, Rcpp::List historical,
   VNPP model(current, historical, mu0, V0, 2.1, 1.1, eta_a, eta_b);
   if (model.current.family == "linear" || initial.n_elem != model.dim_theta ||
       !initial.is_finite()) {
-    Rcpp::stop("Invalid GLM initialization");
+    Rcpp::stop("Invalid GLM initialisation");
   }
   model.raw_params.head(model.dim_theta) = initial;
   model.particle = initial;
