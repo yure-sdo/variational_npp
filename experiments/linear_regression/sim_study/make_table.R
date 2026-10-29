@@ -8,7 +8,7 @@ library(scoringutils)
 source("src/variational_density.R")
 source("experiments/linear_regression/sim_study/settings.R")
 
-input_dir <- "data/linear_regression/sim_study"
+input_dir <- output_dir
 quantile_level <- c(0.025, 0.25, 0.5, 0.75, 0.975)
 targets <- c("intercept", "x1", "sigma")
 # The MCMC samples sigma^2; its square root is taken below.
@@ -124,8 +124,9 @@ table <- summary |>
   select(parameter, method, mean_bias, mse, mean_wis, coverage_95) |>
   mutate(across(where(is.numeric), \(x) sprintf("%.3f", x)))
 
-output_file <-
-  "tables/linear_regression/sim_study/linear_regression_simulation_summary.tex"
+output_file <- file.path(
+  "tables/linear_regression/sim_study", paste0("lin_reg_sim_", scenario, "_table.tex")
+)
 dir.create(dirname(output_file), recursive = TRUE, showWarnings = FALSE)
 latex <- kable(
   table,
@@ -139,7 +140,9 @@ latex <- kable(
   collapse_rows(columns = 1, valign = "top", latex_hline = "major")
 
 caption <- paste0(
-  "\\textbf{Linear regression simulation study.} Bias and mean squared error ",
+  "\\textbf{Linear regression simulation study, ",
+  c(incompat = "incompatible", compat = "compatible")[[scenario]],
+  " historical data.} Bias and mean squared error ",
   "(MSE) of the posterior median, weighted interval score (WIS) and empirical ",
   "coverage of the central 95\\% credible interval, average over ",
   length(replicates), " replicates."
@@ -149,6 +152,6 @@ writeLines(c(
   "\\centering",
   latex,
   paste0("\\caption{", caption, "}"),
-  "\\label{tab:lin_reg_sim}",
+  paste0("\\label{tab:lin_reg_sim_", scenario, "}"),
   "\\end{table}"
 ), output_file)

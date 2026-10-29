@@ -1,8 +1,29 @@
-sim_data <- arrow::read_csv_arrow(
-  "data/linear_regression/sim_study/sim_data_no_cong_varying_beta_p10_n0_ge_n.csv"
-)
+# The scenario is set by the environment variable SIM_SCENARIO: "incompat"
+# (historical coefficients about 2.47 times the current ones) or "compat"
+# (current and historical data share the true parameters). Each scenario
+# writes its results to output_dir and its figures to figure_dir.
+scenario <- Sys.getenv("SIM_SCENARIO", "incompat")
+if (!scenario %in% c("incompat", "compat")) {
+  stop("SIM_SCENARIO must be \"incompat\" or \"compat\"")
+}
+# The data files keep the names of the repository that generated them.
+sim_data <- arrow::read_csv_arrow(sprintf(
+  "data/linear_regression/sim_study/sim_data_%s_neutral_varying_beta_p10_n0_ge_n.csv",
+  c(incompat = "no_cong", compat = "high_cong")[[scenario]]
+))
+output_dir <- file.path("data/linear_regression/sim_study", scenario)
+figure_dir <- file.path("figures/linear_regression/sim_study", scenario)
+# Step size of VNPP's Langevin chain. Near eta = 1 (compat) the power prior
+# is tight and a step of 0.01 biases the chain's estimate of d log c0 / d eta;
+# near eta = 0 (incompat) it is wide and a step of 0.001 leaves the chain behind
+# eta. On the first three replicates these steps keep the bias small.
+langevin_gamma <- c(incompat = 0.01, compat = 0.001)[[scenario]]
 feature_cols <- paste0("X", 1:9)
 replicates <- sort(unique(sim_data$replicate))
+# Set the environment variable SIM_REPLICATES to fit only the first replicates.
+if (nzchar(Sys.getenv("SIM_REPLICATES"))) {
+  replicates <- head(replicates, as.integer(Sys.getenv("SIM_REPLICATES")))
+}
 
 V0 <- 100 * diag(length(feature_cols) + 1)
 sigmasq_shape <- 2.1

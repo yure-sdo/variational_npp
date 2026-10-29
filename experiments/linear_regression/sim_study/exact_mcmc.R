@@ -4,6 +4,7 @@ library(tidyverse)
 library(furrr)
 library(future)
 source("src/workers.R")
+source("src/mcmc_settings.R")
 source("experiments/linear_regression/sim_study/settings.R")
 
 set.seed(0)
@@ -16,14 +17,13 @@ fit_one <- function(replicate_id) {
   data <- replicate_data(replicate_id)
   start <- proc.time()[["elapsed"]]
 
-  # The sampler settings of approx_mcmc.R.
   fit <- lm.npp(
     formula = formula,
     data.list = list(data$current, data$historical),
     beta.mean = 0, beta.sd = sqrt(diag(V0)),
     sigmasq.shape = sigmasq_shape, sigmasq.scale = sigmasq_scale,
     a0.shape1 = prior_eta[1], a0.shape2 = prior_eta[2],
-    iter_warmup = 2000, iter_sampling = 2500, chains = 4,
+    iter_warmup = mcmc_iter_warmup, iter_sampling = mcmc_iter_sampling, chains = 4,
     parallel_chains = 4, refresh = 0,
     show_messages = FALSE, show_exceptions = FALSE
   )
@@ -46,6 +46,5 @@ fit_one <- function(replicate_id) {
 results <- future_map(replicates, fit_one, .options = furrr_options(seed = TRUE)) |>
   list_rbind()
 
-output_dir <- "data/linear_regression/sim_study"
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 write_parquet(results, file.path(output_dir, "results_exact_mcmc.parquet"))

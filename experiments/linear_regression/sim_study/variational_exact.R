@@ -50,8 +50,8 @@ fit_one <- function(replicate_id) {
       num_warmup = 80000,
       num_warmup_chain = 1000,
       delta = c(1e-2, 0.5),
-      gamma = c(0.005, 0),
-      batch = c(1, 0)
+      gamma = c(0.01, 0),
+      batch = c(4, 0)
     ),
     error = function(e) list(error = conditionMessage(e))
   )
@@ -77,7 +77,6 @@ failures <- data.frame(
 )
 message(length(fits), " replicates fitted, ", nrow(failures), " failed")
 
-output_dir <- "data/linear_regression/sim_study"
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 saveRDS(fits, file.path(output_dir, "fit_variational_exact.rds"))
 write.csv(failures, file.path(output_dir, "failed_variational_exact.csv"), row.names = FALSE)
