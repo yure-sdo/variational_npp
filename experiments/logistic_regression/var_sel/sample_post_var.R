@@ -1,5 +1,6 @@
 source("src/vnpp.R")
 source("src/vnpp_evidence.R")
+source("src/chain_trace.R")
 
 historical <- read.csv("data/logistic_regression/actg019.csv")
 current <- read.csv("data/logistic_regression/actg036.csv")
@@ -33,6 +34,7 @@ models <- list(
 )
 
 fits <- list()
+traces <- list()
 
 for (model_id in names(models)) {
   set.seed(0)
@@ -49,10 +51,11 @@ for (model_id in names(models)) {
 
   start <- proc.time()[["elapsed"]]
 
+  # The chain settings of experiments/logistic_regression/variational.R.
   fit <- model$fit(
     warmup_method = "sgd",
     num_iter = 30000L, num_warmup = 10000L, num_warmup_chain = 1000L,
-    delta = c(1e-3, 0.5), gamma = c(5e-3, 0), batch = c(1, 0)
+    delta = c(1e-3, 0.5), gamma = c(5e-4, 0), batch = c(4, 0), chain_steps = 20, trace = TRUE
   )
 
   fit$param_names <- c("(Intercept)", covariates, "logit_eta")
@@ -66,9 +69,14 @@ for (model_id in names(models)) {
     glm_regression_data(X_hist, historical$outcome, "logistic"), prior_sd
   )
   fit$time_seconds <- proc.time()[["elapsed"]] - start
-  fits[[model_id]] <- fit
+  taken <- take_chain_trace(
+    fit, paste0(model_id, ": ", paste(covariates, collapse = ", ")), num_warmup = 10000
+  )
+  fits[[model_id]] <- taken$fit
+  traces[[model_id]] <- taken$trace
 }
 
 output_file <- "data/logistic_regression/var_sel/fits_variational.rds"
 dir.create(dirname(output_file), recursive = TRUE, showWarnings = FALSE)
 saveRDS(fits, output_file)
+saveRDS(do.call(rbind, traces), file.path(dirname(output_file), "chain_trace.rds"))

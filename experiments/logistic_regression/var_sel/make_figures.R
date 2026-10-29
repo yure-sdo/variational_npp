@@ -1,5 +1,6 @@
 library(patchwork)
 library(tidyverse)
+source("src/chain_trace.R")
 
 model_probs <- readRDS("data/logistic_regression/var_sel/model_probs.rds")
 model_levels <- model_probs$map_models$model_id
@@ -73,3 +74,10 @@ for (extension in c("png", "pdf")) {
     width = 10, height = 8, dpi = 300
   )
 }
+
+# The Langevin chain's estimate of d log(c0) / d eta along the VNPP fit of
+# each model.
+save_chain_trace(
+  readRDS("data/logistic_regression/var_sel/chain_trace.rds"),
+  output_dir, "logistic_regression_var_sel_chain_trace"
+)

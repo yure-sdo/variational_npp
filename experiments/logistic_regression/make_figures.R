@@ -3,6 +3,8 @@ library(ggplot2)
 library(GGally)
 source("src/variational_density.R")
 source("src/plot_colours.R")
+source("src/chain_trace.R")
+source("src/boundary_kde.R")
 
 method_colours <- method_colours[c("VNPP", "Approx. MCMC")]
 
@@ -37,6 +39,7 @@ marginal_curves <- function(results, odds_ratios = FALSE) {
     if (parameter == "eta") limits <- c(0, 1)
     if (odds_ratios && slopes[index]) limits <- range(limits, log(1e-4), log(2.5))
     estimate <- density(draws, bw = bandwidth, from = limits[1], to = limits[2], n = 1024)
+    if (parameter == "eta") estimate$y <- boundary_kde(draws, estimate$x, bw = bandwidth)
     values <- estimate$x
     mcmc_density <- pmax(estimate$y, 0)
     if (odds_ratios && slopes[index]) {
@@ -211,3 +214,9 @@ save_figure(
   "logistic_regression_odds_ratio", 10, 6
 )
 save_figure(plot_bivariates(logistic), "logistic_regression_bivariates", 10, 10)
+
+# The Langevin chain's estimate of d log(c0) / d eta along the VNPP fit.
+save_chain_trace(
+  readRDS("data/logistic_regression/chain_trace.rds"),
+  "figures/logistic_regression", "logistic_regression_chain_trace"
+)

@@ -2,6 +2,8 @@ library(arrow)
 library(ggplot2)
 source("src/variational_density.R")
 source("src/plot_colours.R")
+source("src/chain_trace.R")
+source("src/boundary_kde.R")
 
 method_colours <- method_colours[c("VNPP", "Approx. MCMC")]
 
@@ -9,8 +11,8 @@ read_model_results <- function() {
   directory <- file.path("data", "poisson_regression")
   fit <- readRDS(file.path(directory, "fit_variational.rds"))
   validate_variational_fit(fit)
-  mcmc <- as.data.frame(read_parquet(file.path(directory, "samples_approx_mcmc.parquet")))
   parameters <- replace(fit$param_names, fit$param_names == "logit_eta", "eta")
+  mcmc <- as.data.frame(read_parquet(file.path(directory, "samples_approx_mcmc.parquet")))
   list(fit = fit, mcmc = mcmc[, parameters], parameters = parameters)
 }
 
@@ -27,6 +29,7 @@ marginal_curves <- function(results) {
     limits <- range(range(draws) + c(-3, 3) * bandwidth, variational_limits)
     if (parameter == "eta") limits <- c(0, 1)
     estimate <- density(draws, bw = bandwidth, from = limits[1], to = limits[2], n = 1024)
+    if (parameter == "eta") estimate$y <- boundary_kde(draws, estimate$x, bw = bandwidth)
     curves[[index]] <- data.frame(
       parameter = labels[index], method = rep(names(method_colours), each = 1024),
       value = rep(estimate$x, 2L),
@@ -84,3 +87,9 @@ save_figure <- function(plot) {
 
 poisson <- read_model_results()
 save_figure(plot_marginals(marginal_curves(poisson)))
+
+# The Langevin chain's estimate of d log(c0) / d eta along the VNPP fit.
+save_chain_trace(
+  readRDS("data/poisson_regression/chain_trace.rds"),
+  "figures/poisson_regression", "poisson_regression_chain_trace"
+)

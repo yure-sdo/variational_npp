@@ -1,4 +1,5 @@
 source("src/vnpp.R")
+source("src/chain_trace.R")
 
 set.seed(0)
 
@@ -27,10 +28,13 @@ model <- VNPP(X_curr, curr_data$outcome, X_hist, hist_data$outcome,
 
 start <- proc.time()[["elapsed"]]
 
+# d log(c0) / d eta is nearly flat in eta here, so q(eta) is sensitive to any
+# error of the chain that changes with eta: lag (too few steps) or step-size
+# bias (too large a step). Several draws per iteration keep the optimiser noise low.
 q <- model$fit(
   warmup_method = "sgd",
   num_iter = 20000, num_warmup = 10000, num_warmup_chain = 1000,
-  delta = c(1e-3, 0.5), gamma = c(5e-3, 0), batch = c(1, 0)
+  delta = c(1e-3, 0.5), gamma = c(5e-4, 0), batch = c(4, 0), chain_steps = 20, trace = TRUE
 )
 
 q$time_seconds <- proc.time()[["elapsed"]] - start
@@ -38,5 +42,8 @@ q$param_names <- c("(Intercept)", cols, "logit_eta")
 q$standardisation <- standardisation
 q$family <- "logistic"
 q$normaliser <- "langevin"
+taken <- take_chain_trace(q, "Logistic regression", num_warmup = 10000)
+q <- taken$fit
 
 saveRDS(q, "data/logistic_regression/fit_variational.rds")
+saveRDS(taken$trace, "data/logistic_regression/chain_trace.rds")
