@@ -91,14 +91,55 @@ exp_linear() {
 }
 
 exp_linear_sim_study() {
+    local scenario
+    for scenario in incompat compat; do
+        echo "Scenario: $scenario"
+        export SIM_SCENARIO="$scenario"
+        exp_linear_sim_study_scenario "$scenario"
+    done
+}
+
+# Runs one scenario, the one in SIM_SCENARIO (read by settings.R).
+exp_linear_sim_study_scenario() {
     local dir="experiments/linear_regression/sim_study"
-    local log="logs/linear_regression/sim_study"
-    run_step 1 6 "Running exact MCMC"             "$log/exact_mcmc.log"        Rscript "$dir/exact_mcmc.R"
-    run_step 2 6 "Running Approximate MCMC"       "$log/approx_mcmc.log"       Rscript "$dir/approx_mcmc.R"
-    run_step 3 6 "Running Variational NPP"        "$log/variational.log"        Rscript "$dir/variational.R"
-    run_step 4 6 "Running exact-normaliser VNPP"  "$log/variational_exact.log"  Rscript "$dir/variational_exact.R"
-    run_step 5 6 "Generating tables"              "$log/make_table.log"          Rscript "$dir/make_table.R"
-    run_step 6 6 "Generating figures"             "$log/make_figures.log"        Rscript "$dir/make_figures.R"
+    local log="logs/linear_regression/sim_study/$1"
+    run_step 1 7 "Running exact MCMC"             "$log/exact_mcmc.log"        Rscript "$dir/exact_mcmc.R"
+    run_step 2 7 "Running Approximate MCMC"       "$log/approx_mcmc.log"       Rscript "$dir/approx_mcmc.R"
+    # Approximate MCMC on an equally spaced grid, for the first three replicates.
+    if [ "$1" = "incompat" ]; then
+        run_step 3 7 "Running Approximate MCMC on a linear grid" "$log/approx_mcmc_linear_grid.log" \
+            env SIM_GRID=linear SIM_REPLICATES=3 Rscript "$dir/approx_mcmc.R"
+    fi
+    run_step 4 7 "Running Variational NPP"        "$log/variational.log"        Rscript "$dir/variational.R"
+    run_step 5 7 "Running exact-normaliser VNPP"  "$log/variational_exact.log"  Rscript "$dir/variational_exact.R"
+    run_step 6 7 "Generating tables"              "$log/make_table.log"          Rscript "$dir/make_table.R"
+    run_step 7 7 "Generating figures"             "$log/make_figures.log"        Rscript "$dir/make_figures.R"
+}
+
+# Both ablations run once per simulation-study scenario (read by settings.R).
+exp_linear_normalisers() {
+    local dir="experiments/linear_regression/ablations"
+    local scenario log
+    for scenario in incompat compat; do
+        echo "Scenario: $scenario"
+        export SIM_SCENARIO="$scenario"
+        log="logs/linear_regression/ablations/$scenario"
+        run_step 1 2 "Running VNPP per estimator"   "$log/normaliser_fits.log"   Rscript "$dir/normaliser_fits.R"
+        run_step 2 2 "Generating figures and table" "$log/normaliser_report.log" Rscript "$dir/make_report.R" normaliser
+    done
+}
+
+exp_linear_families() {
+    local dir="experiments/linear_regression/ablations"
+    local scenario log
+    for scenario in incompat compat; do
+        echo "Scenario: $scenario"
+        export SIM_SCENARIO="$scenario"
+        log="logs/linear_regression/ablations/$scenario"
+        run_step 1 3 "Running VNPP per family"      "$log/family_fits.log"   Rscript "$dir/family_fits.R"
+        run_step 2 3 "Varying the Langevin steps"   "$log/family_steps.log"  Rscript "$dir/family_steps.R"
+        run_step 3 3 "Generating figures and table" "$log/family_report.log" Rscript "$dir/make_report.R" family
+    done
 }
 
 exp_logistic() {
@@ -132,6 +173,8 @@ show_help() {
     echo "Options:"
     echo "  linear           - Linear Regression"
     echo "  linear_sim_study - Linear Regression (Simulation Study)"
+    echo "  linear_normalisers - Linear Regression, sim study replicate 1: estimators of c0"
+    echo "  linear_families  - Linear Regression, sim study replicate 1: variational families"
     echo "  logistic         - Logistic Regression"
     echo "  logistic_var_sel - Logistic Regression (Variable Selection)"
     echo "  poisson          - Poisson Regression"
@@ -170,6 +213,12 @@ for arg in "$@"; do
         linear_sim_study)
             run_experiment "Linear Regression - Simulation Study" exp_linear_sim_study
             ;;
+        linear_normalisers)
+            run_experiment "Linear Regression - Estimators of c0" exp_linear_normalisers
+            ;;
+        linear_families)
+            run_experiment "Linear Regression - Variational Families" exp_linear_families
+            ;;
         logistic)
             run_experiment "Logistic Regression" exp_logistic
             ;;
@@ -182,6 +231,8 @@ for arg in "$@"; do
         all)
             run_experiment "Linear Regression" exp_linear
             run_experiment "Linear Regression - Simulation Study" exp_linear_sim_study
+            run_experiment "Linear Regression - Estimators of c0" exp_linear_normalisers
+            run_experiment "Linear Regression - Variational Families" exp_linear_families
             run_experiment "Logistic Regression" exp_logistic
             run_experiment "Logistic Regression - Variable Selection" exp_logistic_var_sel
             run_experiment "Poisson Regression" exp_poisson
