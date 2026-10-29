@@ -1,11 +1,10 @@
 library(arrow)
 library(hdbayes)
 library(tidyverse)
+source("src/mcmc_settings.R")
 
 all_data <- read_parquet("data/linear_regression/all_data.parquet")
 
-iter_warmup <- 10000
-iter_sampling <- 10000
 output_file <- "data/linear_regression/results_exact_mcmc.parquet"
 results_exact <- list()
 
@@ -28,8 +27,8 @@ for (d in seq(10, 100, by = 10)) {
     fit_exact <- lm.npp(
       formula = formula,
       data.list = list(curr_data, hist_data),
-      iter_warmup = iter_warmup,
-      iter_sampling = iter_sampling,
+      iter_warmup = mcmc_iter_warmup,
+      iter_sampling = linear_mcmc_iter_sampling,
       chains = 4,
       parallel_chains = 4,
       refresh = 0,

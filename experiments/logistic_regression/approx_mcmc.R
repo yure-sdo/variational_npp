@@ -1,6 +1,7 @@
 library(arrow)
 library(hdbayes)
 library(tidyverse)
+source("src/mcmc_settings.R")
 
 set.seed(0)
 
@@ -22,9 +23,11 @@ formula <- outcome ~ age + race + treatment + cd4
 family <- binomial("logit")
 beta_sd <- c(5, 1, 1, 1, 1)
 
-a0_grid <- seq(0, 1, length.out = 20)
-
 lognc_fun <- function(a0, ...) {
+  # At a0 = 0 the power prior is the normalised initial prior.
+  if (a0 == 0) {
+    return(c(a0 = 0, lognc = 0, min_ess_bulk = NA, max_Rhat = NA))
+  }
   glm.npp.lognc(
     formula = formula, family = family, histdata = hist_data, a0 = a0,
     beta.sd = beta_sd, ...
@@ -34,8 +37,8 @@ lognc_fun <- function(a0, ...) {
 a0_lognc <- lapply(
   X = a0_grid,
   FUN = lognc_fun,
-  iter_warmup = 2000,
-  iter_sampling = 2000,
+  iter_warmup = mcmc_iter_warmup,
+  iter_sampling = mcmc_iter_sampling,
   chains = 4,
   parallel_chains = 4,
   refresh = 0,

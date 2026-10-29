@@ -3,6 +3,7 @@ library(cmdstanr)
 library(tidyverse)
 source("src/lm_npp_lognc.R")
 source("src/lm_npp_approx.R")
+source("src/mcmc_settings.R")
 
 all_data <- read_parquet("data/linear_regression/all_data.parquet")
 
@@ -27,8 +28,6 @@ for (d in seq(10, 100, by = 10)) {
   data_list <- list(curr_data, hist_data)
   formula <- as.formula(paste("y ~", paste(x_vars, collapse = " + ")))
 
-  a0_grid <- seq(0, 1, length.out = 20)
-
   lognc_fun <- function(a0, ...) {
     lm_npp_lognc(mod = mod_prior, formula = formula, histdata = hist_data, a0 = a0, ...)
   }
@@ -37,8 +36,8 @@ for (d in seq(10, 100, by = 10)) {
     a0_lognc <- lapply(
       X = a0_grid,
       FUN = lognc_fun,
-      iter_warmup = 2000,
-      iter_sampling = 2000,
+      iter_warmup = mcmc_iter_warmup,
+      iter_sampling = mcmc_iter_sampling,
       chains = 4,
       parallel_chains = 4,
       refresh = 0,
@@ -47,6 +46,8 @@ for (d in seq(10, 100, by = 10)) {
     )
 
     a0_lognc <- data.frame(do.call(rbind, a0_lognc))
+    message("p = ", d, " grid fits:")
+    print(a0_lognc)
 
     fit_approx <- lm_npp_approx(
       mod = mod_posterior,
@@ -54,8 +55,8 @@ for (d in seq(10, 100, by = 10)) {
       data_list = data_list,
       a0_lognc = a0_lognc$a0,
       lognc = matrix(a0_lognc$lognc, ncol = 1),
-      iter_warmup = 10000,
-      iter_sampling = 10000,
+      iter_warmup = mcmc_iter_warmup,
+      iter_sampling = linear_mcmc_iter_sampling,
       chains = 4,
       parallel_chains = 4,
       refresh = 0,

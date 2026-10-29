@@ -2,6 +2,7 @@ library(future)
 library(hdbayes)
 source("experiments/logistic_regression/var_sel/aux_functions.R")
 source("src/workers.R")
+source("src/mcmc_settings.R")
 
 set.seed(0)
 
@@ -22,11 +23,11 @@ post_samples <- samples_models(
   data = list(current_data, hist_data),
   outcome = "outcome",
   family = binomial(link = "logit"),
-  a0_seq = seq(0, 1, length.out = 21),
+  a0_seq = a0_grid,
   delta0 = 1,
   lambda0 = 1,
-  iter_warmup = 1000,
-  iter_sampling = 2500
+  iter_warmup = mcmc_iter_warmup,
+  iter_sampling = mcmc_iter_sampling
 )
 
 output_file <- "data/logistic_regression/var_sel/samples_mcmc.rds"

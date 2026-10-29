@@ -19,6 +19,10 @@ logp0 <- function(formula, ...) {
 }
 
 lognc_fun <- function(a0, ...) {
+  # At a0 = 0 the power prior is the normalised initial prior.
+  if (a0 == 0) {
+    return(c(a0 = 0, lognc = 0, min_ess_bulk = NA, max_Rhat = NA))
+  }
   hdbayes::glm.npp.lognc(a0 = a0, ...)
 }
 
