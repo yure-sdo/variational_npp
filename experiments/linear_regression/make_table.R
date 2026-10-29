@@ -4,10 +4,13 @@ suppressPackageStartupMessages({
   library(kableExtra)
   library(posterior)
 })
+source("src/mcmc_settings.R")
 
 input_dir <- "data/linear_regression"
-output_file <- "tables/linear_regression/linear_regression_summary.tex"
-n_predictive_draws <- 40000
+output_file <- "tables/linear_regression/lin_reg_pred_table.tex"
+# The variational approximations take as many (independent) draws as the MCMC
+# samplers (four chains), so that Monte Carlo errors are comparable.
+n_predictive_draws <- 4 * linear_mcmc_iter_sampling
 
 approx <- read_parquet(file.path(input_dir, "results_approx_mcmc.parquet"))
 exact <- read_parquet(file.path(input_dir, "results_exact_mcmc.parquet"))
@@ -121,10 +124,10 @@ latex <- kable(
 
 caption <- paste0(
   "Comparison of summaries of the posterior predictive distribution for ",
-  "$x = (1,\\dots,1)$ across inference methods. All methods utilise ",
-  "40,000 samples. Approximate and exact MCMC samples consist of 10,000 ",
-  "draws from each chain, whereas the samples from the variational ",
-  "approximation are independent."
+  "$x = (1,\\dots,1)$ across inference methods. All methods use ",
+  format(n_predictive_draws, big.mark = ","), " draws: ",
+  format(linear_mcmc_iter_sampling, big.mark = ","), " from each of four chains for ",
+  "approximate and exact MCMC, and independent draws for the variational approximations."
 )
 writeLines(c(
   "\\begin{table}[H]",

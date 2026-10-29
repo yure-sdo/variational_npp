@@ -3,6 +3,7 @@ library(ggplot2)
 library(patchwork)
 source("src/variational_density.R")
 source("src/plot_colours.R")
+source("src/chain_trace.R")
 
 input_dir <- "data/linear_regression"
 
@@ -260,85 +261,6 @@ for (dimension in dimensions) {
 
 metrics <- do.call(rbind, metrics)
 
-# Held-out log score loss relative to the true model on simulated test points,
-# which follow the current-data model in generate_data.R: x ~ N(0, I),
-# y = x'1 + e with e ~ N(0, 1) and no intercept. Seeded separately, so that the
-# test points do not depend on the draws above.
-n_test <- 5000
-chunk_size <- 500
-
-log_sum_exp_rows <- function(log_values) {
-  maxima <- apply(log_values, 1, max)
-  maxima + log(rowSums(exp(log_values - maxima)))
-}
-
-# Log predictive density under the Gaussian variational posterior, integrating
-# log_sigma by Gauss-Hermite quadrature given its correlation with beta.
-variational_log_predictive <- function(fit, beta_indices, X, y) {
-  noise_index <- match("log_sigma", fit$param_names)
-  covariance <- fit$covariance_matrix
-  noise_variance <- covariance[noise_index, noise_index]
-  location <- drop(X %*% fit$loc[beta_indices])
-  cross <- drop(X %*% covariance[beta_indices, noise_index])
-  conditional_variance <- pmax(
-    0,
-    rowSums((X %*% covariance[beta_indices, beta_indices]) * X) -
-      cross^2 / noise_variance
-  )
-  log_sigma <- fit$loc[noise_index] + sqrt(noise_variance) * quadrature$nodes
-  means <- location + outer(cross / sqrt(noise_variance), quadrature$nodes)
-  sds <- sqrt(outer(conditional_variance, exp(2 * log_sigma), `+`))
-  log_densities <- dnorm(y, means, sds, log = TRUE)
-  log_sum_exp_rows(sweep(log_densities, 2, log(quadrature$weights), `+`))
-}
-
-# Rao-Blackwellised log predictive density: average of N(y; x'beta_s, sigma_s^2)
-# over the MCMC draws, computed in chunks of test points.
-mcmc_log_predictive <- function(beta_draws, log_sigma_draws, X, y) {
-  chunks <- split(seq_len(nrow(X)), ceiling(seq_len(nrow(X)) / chunk_size))
-  unlist(lapply(chunks, function(rows) {
-    means <- X[rows, , drop = FALSE] %*% t(beta_draws)
-    log_densities <- -0.5 * log(2 * pi) -
-      rep(log_sigma_draws, each = length(rows)) -
-      0.5 * ((y[rows] - means) / rep(exp(log_sigma_draws), each = length(rows)))^2
-    log_sum_exp_rows(log_densities) - log(length(log_sigma_draws))
-  }), use.names = FALSE)
-}
-
-set.seed(0)
-log_score_loss <- list()
-
-for (dimension in dimensions) {
-  beta_names <- c("(Intercept)", paste0("x_", 0:(dimension - 1)))
-  X_test <- cbind(1, matrix(rnorm(n_test * dimension), n_test, dimension))
-  true_mean <- rowSums(X_test[, -1, drop = FALSE])
-  y_test <- true_mean + rnorm(n_test)
-  oracle_log_density <- dnorm(y_test, true_mean, 1, log = TRUE)
-
-  log_predictive <- lapply(fits, function(result) {
-    fit <- result[[as.character(dimension)]]
-    variational_log_predictive(fit, match(beta_names, fit$param_names), X_test, y_test)
-  })
-  for (method in c("Approx. MCMC", "Exact MCMC")) {
-    results <- if (method == "Approx. MCMC") approx else exact
-    draws <- mcmc_matrix(
-      results$samples[[match(dimension, results$dim)]], c(beta_names, "log_sigma")
-    )
-    log_predictive[[method]] <- mcmc_log_predictive(
-      draws[, beta_names, drop = FALSE], draws[, "log_sigma"], X_test, y_test
-    )
-  }
-
-  for (method in names(log_predictive)) {
-    log_score_loss[[length(log_score_loss) + 1]] <- data.frame(
-      dim = dimension, method = method,
-      log_score_loss = mean(oracle_log_density - log_predictive[[method]])
-    )
-  }
-}
-
-metrics <- merge(metrics, do.call(rbind, log_score_loss), by = c("dim", "method"))
-
 plot_style <- function() {
   list(
     scale_colour_manual(values = colours, limits = names(colours)),
@@ -350,29 +272,32 @@ plot_style <- function() {
   )
 }
 
-comparison_panel <- function(variable, label, upper = NA) {
+comparison_panel <- function(variable, label) {
   ggplot(metrics, aes(dim, .data[[variable]], colour = method)) +
     geom_line(linewidth = 1) +
     geom_point(size = 3) +
     scale_x_continuous(breaks = dimensions) +
-    scale_y_continuous(limits = c(0, upper)) +
+    scale_y_continuous(limits = c(0, NA)) +
     labs(x = "p", y = label) +
     plot_style()
 }
 
 comparison <- (comparison_panel("time", "Time (seconds)") +
-  comparison_panel("coefficient_w2", expression("Average " * W[2])) +
-  comparison_panel("log_score_loss", "Log score loss vs true model", upper = 0.08)) +
+  comparison_panel("coefficient_w2", expression("Average " * W[2]))) +
   plot_layout(guides = "collect") & theme(legend.position = "bottom")
 
+# Thin lines of different types, so that overlapping curves stay visible.
 curve_plot <- function(curves, x_label) {
-  ggplot(do.call(rbind, curves), aes(value, density, colour = method)) +
-    geom_line(linewidth = 1) +
+  ggplot(do.call(rbind, curves), aes(value, density, colour = method, linetype = method)) +
+    geom_line(linewidth = 0.7) +
     facet_wrap(~dim,
       ncol = 4, scales = "free",
       labeller = labeller(dim = function(x) paste("p =", x))
     ) +
-    labs(x = x_label, y = "Density") +
+    scale_linetype_manual(
+      values = c("solid", "dashed", "dotdash", "longdash"), limits = names(colours)
+    ) +
+    labs(x = x_label, y = "Density", linetype = NULL) +
     plot_style()
 }
 
@@ -388,113 +313,14 @@ for (name in names(plots)) {
   is_comparison <- name == "linear_regression_comparison"
   for (extension in c("png", "pdf")) {
     ggsave(file.path("figures/linear_regression", paste0(name, ".", extension)), plots[[name]],
-      width = if (is_comparison) 12 else 10,
-      height = if (is_comparison) 5 else 3, dpi = 300
+      width = if (is_comparison) 8 else 10, height = if (is_comparison) 5 else 3, dpi = 300
     )
   }
 }
 
-marginal_dimensions <- c(10, 20, 50, 100)
-marginal_parameters <- c("(Intercept)", "x_0", "log_sigma", "logit_eta")
-marginal_labels <- c("'Intercept'", "x[0]", "sigma^2", "bold(eta)")
-
-original_scale <- function(z, parameter) {
-  switch(parameter,
-    log_sigma = exp(2 * z),
-    logit_eta = plogis(z),
-    z
-  )
-}
-
-density_jacobian <- function(z, parameter) {
-  switch(parameter,
-    log_sigma = 1 / (2 * exp(2 * z)),
-    logit_eta = 1 / (plogis(z) * plogis(-z)),
-    rep(1, length(z))
-  )
-}
-
-marginal_curves <- list()
-marginal_panel_levels <- character()
-
-for (dimension in marginal_dimensions) {
-  approx_samples <- approx$samples[[match(dimension, approx$dim)]]
-  exact_samples <- exact$samples[[match(dimension, exact$dim)]]
-
-  for (index in seq_along(marginal_parameters)) {
-    parameter <- marginal_parameters[index]
-    panel <- paste0("atop(p == ", dimension, ", ", marginal_labels[index], ")")
-    marginal_panel_levels <- c(marginal_panel_levels, panel)
-    draws <- list(
-      "Approx. MCMC" = approx_samples$value[approx_samples$parameter == parameter],
-      "Exact MCMC" = exact_samples$value[exact_samples$parameter == parameter]
-    )
-    gaussian <- lapply(fits, function(result) {
-      fit <- result[[as.character(dimension)]]
-      parameter_index <- match(parameter, fit$param_names)
-      c(
-        mean = fit$loc[parameter_index],
-        sd = sqrt(fit$covariance_matrix[parameter_index, parameter_index])
-      )
-    })
-    limits <- range(
-      unlist(lapply(draws, function(values) range(values) + c(-3, 3) * bw.nrd0(values))),
-      unlist(lapply(gaussian, function(g) g["mean"] + c(-4, 4) * g["sd"]))
-    )
-    z <- seq(limits[1], limits[2], length.out = 2048)
-    densities <- c(
-      lapply(draws, function(values) {
-        estimate <- density(values, from = limits[1], to = limits[2], n = length(z))
-        pmax(0, estimate$y)
-      }),
-      lapply(gaussian, function(g) dnorm(z, mean = g["mean"], sd = g["sd"]))
-    )
-    for (method in names(densities)) {
-      marginal_curves[[length(marginal_curves) + 1]] <- data.frame(
-        dim = dimension, parameter = parameter, panel = panel, method = method,
-        value = original_scale(z, parameter),
-        density = densities[[method]] * density_jacobian(z, parameter)
-      )
-    }
-  }
-}
-
-marginal_densities <- do.call(rbind, marginal_curves)
-marginal_densities$panel <- factor(marginal_densities$panel,
-  levels = marginal_panel_levels
+# The Langevin chain's estimate of d log(c0) / d eta along the VNPP fits of
+# the traced dimensions, with its exact value.
+save_chain_trace(
+  readRDS(file.path(input_dir, "chain_trace.rds")),
+  "figures/linear_regression", "linear_regression_chain_trace"
 )
-marginal_densities$method <- factor(marginal_densities$method,
-  levels = names(colours)
-)
-
-marginal_plot <- ggplot(
-  marginal_densities, aes(value, density, colour = method, linetype = method)
-) +
-  geom_line(linewidth = 0.7) +
-  facet_wrap(~panel, ncol = 4, scales = "free", labeller = label_parsed) +
-  scale_colour_manual(values = colours, drop = FALSE) +
-  scale_linetype_manual(
-    values = c("solid", "dashed", "dotdash", "longdash"),
-    drop = FALSE
-  ) +
-  scale_x_continuous(n.breaks = 4, expand = expansion(mult = 0)) +
-  scale_y_continuous(n.breaks = 3, expand = expansion(mult = c(0, 0.05))) +
-  coord_cartesian(clip = "off") +
-  labs(x = NULL, y = "Density", colour = NULL, linetype = NULL) +
-  theme_minimal(base_size = 11) +
-  theme(
-    legend.position = "bottom", panel.grid.minor = element_blank(),
-    plot.margin = margin(5.5, 14, 5.5, 5.5)
-  )
-
-for (extension in c("png", "pdf")) {
-  ggsave(
-    file.path(
-      "figures/linear_regression",
-      paste0("linear_regression_marginals.", extension)
-    ),
-    marginal_plot,
-    width = 12,
-    height = 2.2 * length(marginal_dimensions) + 0.6, dpi = 300
-  )
-}

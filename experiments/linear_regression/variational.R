@@ -1,8 +1,12 @@
 library(arrow)
 source("src/vnpp.R")
+source("src/chain_trace.R")
 
 df_all <- read_parquet("data/linear_regression/all_data.parquet")
 results <- vector("list", 10)
+# The Langevin chain is traced for these dimensions.
+traced_dimensions <- c(10, 50, 100)
+traces <- list()
 
 for (dim in seq(10, 100, by = 10)) {
   set.seed(0)
@@ -27,7 +31,8 @@ for (dim in seq(10, 100, by = 10)) {
     num_warmup_chain = 1000,
     delta = c(3e-5, 0.5),
     gamma = c(0.09 / dim, 0),
-    batch = c(4, 0.0)
+    batch = c(4, 0.0),
+    trace = dim %in% traced_dimensions
   )
 
   q$dim <- dim
@@ -35,9 +40,15 @@ for (dim in seq(10, 100, by = 10)) {
   q$param_names <- c("(Intercept)", feature_cols, "log_sigma", "logit_eta")
   q$family <- "linear"
   q$normaliser <- "langevin"
+  if (dim %in% traced_dimensions) {
+    taken <- take_chain_trace(q, paste("p =", dim), num_warmup = 80000)
+    q <- taken$fit
+    traces[[length(traces) + 1]] <- taken$trace
+  }
 
   results[[dim %/% 10]] <- q
 }
 
 names(results) <- as.character(seq(10, 100, by = 10))
 saveRDS(results, "data/linear_regression/fit_variational.rds")
+saveRDS(do.call(rbind, traces), "data/linear_regression/chain_trace.rds")
