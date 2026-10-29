@@ -79,11 +79,11 @@ vnpp_validate_prior <- function(X_curr, X_hist, mu0, V0, a, b, prior_eta) {
 }
 
 vnpp_validate_fit_settings <- function(num_iter, num_warmup, num_warmup_chain,
-                                       delta, gamma, batch) {
-  counts <- c(num_iter, num_warmup, num_warmup_chain)
-  if (length(counts) != 3L || any(!is.finite(counts)) ||
+                                       delta, gamma, batch, chain_steps = 1L) {
+  counts <- c(num_iter, num_warmup, num_warmup_chain, chain_steps)
+  if (length(counts) != 4L || any(!is.finite(counts)) ||
     any(counts != floor(counts)) || any(counts > .Machine$integer.max) ||
-    num_iter < 1 || num_warmup < 0 || num_warmup_chain < 0) {
+    num_iter < 0 || num_warmup < 0 || num_warmup_chain < 0 || chain_steps < 1) {
     stop("Invalid iteration counts")
   }
 
@@ -119,19 +119,31 @@ vnpp_glm_mle <- function(historical) {
 
 # Model interface ------------------------------------------------------------
 
-# Full-covariance Gaussian q(theta), independent Gaussian q(logit_eta).
+# variational_family: full-covariance Gaussian q(theta) times an independent
+# Gaussian q(logit_eta) ("independent"), the same with a diagonal q(theta)
+# ("mean_field"), or a full-covariance Gaussian over (theta, logit_eta) ("joint").
 # Matrices must include the intercept column. V0 is a covariance, not an SD.
+# normaliser selects the estimator of d log(c0) / d eta: a persistent ULA
+# ("langevin") or MALA chain, the exact derivative (linear regression only),
+# or the Laplace approximation on an eta grid. MALA step sizes are calibrated on an
+# eta grid before fitting. estimator_settings tunes them: mala_grid_size,
+# mala_search_iterations, mala_search_steps, mala_initial_step,
+# mala_target_acceptance, laplace_grid_size and chain_steps, the chain
+# transitions per estimate (see EstimatorSettings in vnpp.cpp).
 # Linear regression prior: beta | sigma^2 ~ N(mu0, sigma^2 V0),
 # sigma^2 ~ InvGamma(a, b).
 VNPP <- function(X_curr, y_curr, X_hist, y_hist,
                  mu0 = rep(0, ncol(X_curr)), V0 = NULL,
                  a = 2.1, b = 1.1, prior_eta = c(1, 1),
                  family = c("linear", "logistic", "poisson"),
-                 normaliser = c("langevin", "exact"),
+                 normaliser = c("langevin", "exact", "mala", "laplace"),
+                 variational_family = c("independent", "mean_field", "joint"),
+                 estimator_settings = list(),
                  offset_curr = rep(0, length(y_curr)),
                  offset_hist = rep(0, length(y_hist))) {
   family <- match.arg(family)
   normaliser <- match.arg(normaliser)
+  variational_family <- match.arg(variational_family)
   if (normaliser == "exact" && family != "linear") {
     stop("The exact normaliser is available only for linear regression")
   }
@@ -161,16 +173,43 @@ VNPP <- function(X_curr, y_curr, X_hist, y_hist,
   model <- new.env(parent = emptyenv())
   model$family <- family
   model$normaliser <- normaliser
+  model$variational_family <- variational_family
+  # With trace = TRUE (estimated normalisers only), the result also holds
+  # chain_trace: per optimiser iteration (warmup first), the batch means of eta,
+  # of the estimate of d log(c0) / d eta and, for linear regression, of its
+  # exact value (NA otherwise). Tracing uses no random numbers, so the fit is
+  # unchanged. chain_steps, if given, replaces estimator_settings$chain_steps:
+  # the number of Langevin (or MALA) steps at each draw of eta, each with step
+  # size gamma, before the chain's estimate is read.
   model$fit <- function(num_iter = defaults$num_iter,
                         num_warmup = defaults$num_warmup,
                         num_warmup_chain = 1000L,
                         delta = defaults$delta,
                         gamma = defaults$gamma,
                         batch = c(1, 0),
-                        warmup_method = c("adam", "sgd")) {
+                        warmup_method = c("adam", "sgd"),
+                        zero_init = FALSE, warmup_eta = 0.5,
+                        learning_rate = 1e-3, trace = FALSE, chain_steps = NULL) {
     warmup_method <- match.arg(warmup_method)
-    vnpp_validate_fit_settings(num_iter, num_warmup, num_warmup_chain, delta, gamma, batch)
+    if (trace && normaliser == "exact") {
+      stop("Tracing needs an estimated normaliser")
+    }
+    if (!is.null(chain_steps)) {
+      estimator_settings$chain_steps <- chain_steps
+    }
+    vnpp_validate_fit_settings(
+      num_iter, num_warmup, num_warmup_chain, delta, gamma, batch,
+      if (is.null(estimator_settings$chain_steps)) 1L else estimator_settings$chain_steps
+    )
 
+    # num_iter = 0 fits by the warmup optimiser alone. zero_init starts q(theta)
+    # and the chain at zero rather than the historical MLE (linear regression);
+    # warmup_eta = NA burns the chain in at an eta drawn from the initial q;
+    # learning_rate is that of the Adam warmup (linear regression). With
+    # trace = TRUE the result also holds chain_trace: per optimiser iteration
+    # (warmup first), the batch means of eta, of the estimate of
+    # d log(c0) / d eta and of its exact value. Tracing uses no random
+    # numbers, so the fit is unchanged.
     if (family == "linear") {
       # The C++ linear entry point computes the historical MLE from statistics.
       model$q <- vnpp_lr_fit_cpp(
@@ -180,7 +219,11 @@ VNPP <- function(X_curr, y_curr, X_hist, y_hist,
         num_iter = num_iter, num_warmup = num_warmup,
         num_warmup_chain = num_warmup_chain,
         delta = delta, gamma = gamma, batch = batch,
-        exact = normaliser == "exact", warmup_method = warmup_method
+        normaliser = normaliser, warmup_method = warmup_method,
+        variational_family = variational_family,
+        estimator_settings = estimator_settings,
+        zero_init = zero_init, warmup_eta = as.numeric(warmup_eta),
+        learning_rate = learning_rate, trace = trace
       )
     } else {
       # Initialise both the variational mean and particle at the historical MLE.
@@ -191,11 +234,14 @@ VNPP <- function(X_curr, y_curr, X_hist, y_hist,
         initial = vnpp_glm_mle(historical),
         num_iter = num_iter, num_warmup = num_warmup,
         num_warmup_chain = num_warmup_chain,
-        delta = delta, gamma = gamma, batch = batch, warmup_method = warmup_method
+        delta = delta, gamma = gamma, batch = batch, warmup_method = warmup_method,
+        normaliser = normaliser, variational_family = variational_family,
+        estimator_settings = estimator_settings, trace = trace
       )
     }
     model$q$loc <- drop(model$q$loc)
     model$q$warmup_method <- warmup_method
+    model$q$variational_family <- variational_family
     model$q
   }
   class(model) <- "VNPP"
