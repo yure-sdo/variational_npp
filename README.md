@@ -2,9 +2,9 @@
 
 Code to reproduce the results, figures and tables of
 
-> Yure Oliveira, Ezequiel Braga, Xinxin Chen, Diego Mesquita, Joseph Ibrahim and Luiz Max Carvalho.
-> **Variational approximations for the normalised power prior.**
-> In preparation.
+> Yure Oliveira, Ezequiel Braga, Xinxin Chen, Diego Mesquita, Joseph Ibrahim, and Luiz Max Carvalho.\
+> **Variational approximations for the normalised power prior.**\
+> arXiv preprint [arXiv:2612.27417](https://arxiv.org/abs/2612.27417), 2026.
 
 This repository implements the variational NPP (VNPP) and runs the applications of the paper, comparing it with MCMC on linear, logistic and Poisson regression.
 
